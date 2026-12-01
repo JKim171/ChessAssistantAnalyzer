@@ -121,11 +121,12 @@
   .board piece {
     position: absolute; top: 0; left: 0; width: 12.5%; height: 12.5%; z-index: 1;
     background-size: cover; will-change: transform;
-    transition: transform .3s cubic-bezier(.25, .8, .3, 1), opacity .25s ease, scale .25s ease;
+    transition: transform .3s cubic-bezier(.25, .8, .3, 1), opacity .25s ease;
   }
   .board piece.moving { z-index: 2; }
-  .board piece.enter { opacity: 0; scale: .7; }
-  .board piece.gone { opacity: 0; scale: .7; }
+  .board piece.enter { opacity: 0; }
+  /* Captured pieces stay on their square and fade once the capturing piece arrives */
+  .board piece.gone { opacity: 0; transition: transform .2s ease .12s, opacity .2s ease .12s; }
   @keyframes fadein { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .board piece, .wdl span { transition: none; } .sq.hl::after { animation: none; } }
   .nav { display: flex; justify-content: center; gap: 4px; margin-top: 10px; }
@@ -783,10 +784,11 @@ function xy(sq) {
   const f = sq.charCodeAt(0) - 97, r = Number(sq[1]) - 1;
   return flipped() ? [7 - f, r] : [f, 7 - r];
 }
-function moveTo(p, sq) {
+// `shrink` scales the piece around its own center (appended after the translate, so it doesn't shift it)
+function moveTo(p, sq, shrink = false) {
   p.sq = sq;
   const [x, y] = xy(sq);
-  p.el.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
+  p.el.style.transform = `translate(${x * 100}%, ${y * 100}%)${shrink ? ' scale(.8)' : ''}`;
 }
 const dist = (a, b) => { const [ax, ay] = xy(a), [bx, by] = xy(b); return Math.hypot(ax - bx, ay - by); };
 
@@ -812,16 +814,17 @@ function syncPieces(target) {
       const el = document.createElement('piece');
       el.className = `${PIECE[t.type]} ${t.color === 'w' ? 'white' : 'black'} enter`;
       const p = { el, type: t.type, color: t.color, sq: t.square };
-      moveTo(p, t.square);
+      moveTo(p, t.square, true);
       boardEl.append(el);
-      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('enter')));
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.remove('enter'); moveTo(p, p.sq); }));
       next.push(p);
     }
   }
   for (const o of old) {             // 3. captured / no longer present: fade out
     if (!o) continue;
     o.el.classList.add('gone');
-    setTimeout(() => o.el.remove(), 260);
+    moveTo(o, o.sq, true);
+    setTimeout(() => o.el.remove(), 360);
   }
   state.pieces = next;
 }
