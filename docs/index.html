@@ -189,8 +189,9 @@
   @media (prefers-reduced-motion: reduce) { .evalbar .fill { transition: none; } .arrows line, .arrows path { animation: none; } }
 
   /* Ranked lists */
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px; align-items: start; }
+  .explain { font-size: 12px; color: var(--muted); margin: -6px 0 8px; min-height: 3em; }
+  .line .gap { font-size: 12px; color: var(--muted); display: block; margin: -2px 0 6px; }
   .lines { list-style: none; margin: 0; padding: 0; }
   .line { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 10px 10px; margin: 0 -10px; width: calc(100% + 20px); transition: background .15s; }
   .line:hover { background: var(--faint); }
@@ -217,6 +218,31 @@
   tbody tr { cursor: pointer; transition: background .15s; } tbody tr:hover { background: var(--faint); }
   tbody tr.selected { background: var(--accent-soft); }
   td .wdl { width: 80px; }
+  /* Interactive board */
+  .board piece { cursor: grab; touch-action: none; }
+  .board piece.drag { transition: none; z-index: 4; cursor: grabbing; }
+  .sq.sel::after { content: ""; position: absolute; inset: 0; background: var(--sq-hl); }
+  .sq.dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: 28%; height: 28%; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(20, 30, 20, .25); z-index: 1; }
+  .sq.cap::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(transparent 58%, rgba(20, 30, 20, .28) 60%); z-index: 1; }
+  .nav .reset { width: auto; padding: 0 12px; margin-left: 8px; font-size: 13px; font-weight: 600; color: var(--accent); }
+  .moves .m.x { color: var(--muted); font-style: italic; }
+  .moves .m.x.cur { color: var(--accent-ink); }
+  .moves .sep { color: var(--muted); margin: 0 4px; }
+
+  /* What happens next */
+  .next { margin-top: 18px; font-size: 13px; }
+  .next .sub { margin-top: 0; }
+  .next .hint { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .next ul { list-style: none; margin: 0; padding: 0; }
+  .next button { display: grid; grid-template-columns: 84px minmax(0, 1fr) 40px 52px; align-items: center; gap: 10px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border: 0; background: transparent; border-radius: 6px; text-align: left; font-size: 13px; transition: background .15s; }
+  .next button:hover { background: var(--faint); }
+  .next .san { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
+  .next .cnt { color: var(--muted); font-size: 12px; }
+  .next .cnt .wdl { margin-top: 3px; }
+  .next .sc { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .next .ev { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; border: 1px solid transparent; text-align: center; }
+  .next .ev:empty { visibility: hidden; }
+  .next .more { color: var(--muted); font-size: 12px; padding: 4px 0; }
   footer { color: var(--muted); font-size: 12px; padding-bottom: 32px; }
 </style>
 </head>
@@ -312,6 +338,7 @@
               <button id="play" title="Play">Play</button>
               <button id="next" title="Forward (→)" aria-label="Forward">&#9654;&#xFE0E;</button>
               <button id="last" title="End (End)" aria-label="End">&#9197;&#xFE0E;</button>
+              <button id="resetLine" class="reset" title="Go back to the opening line" hidden>&#8634; Back to line</button>
             </div>
             <div class="engine-line">
               <label class="toggle"><input type="checkbox" id="engineOn" checked> Engine</label>
@@ -328,6 +355,7 @@
               <div class="wdl" id="vBar"></div>
               <div class="legend" id="vLegend"></div>
             </div>
+            <div class="next" id="vNext"></div>
             <div class="review" id="vReview"></div>
             <div class="sub">Recent games</div>
             <ul class="gamelist" id="vGames"></ul>
@@ -336,9 +364,10 @@
         </div>
       </div>
 
-      <div class="grid2">
-        <div><h2 class="section">Weakest openings</h2><ol class="lines" id="weak"></ol></div>
-        <div><h2 class="section">Strongest openings</h2><ol class="lines" id="strong"></ol></div>
+      <div class="grid3">
+        <div><h2 class="section">Weakest openings</h2><p class="explain">Lines you lose more than you win.</p><ol class="lines" id="weak"></ol></div>
+        <div><h2 class="section">Underperforming openings</h2><p class="explain">The engine likes your position after the opening, but you score well below what it predicts. The problem is probably later in the game.</p><ol class="lines" id="under"></ol></div>
+        <div><h2 class="section">Strongest openings</h2><p class="explain">Lines you win more than you lose.</p><ol class="lines" id="strong"></ol></div>
       </div>
 
       <details class="all">
@@ -369,6 +398,10 @@ const state = {
   source: 'chesscom', games: [], label: 'games', color: 'white',
   lines: [], selectedKey: null, ply: 0, timer: null, sort: { key: 'net', dir: 1 },
   pieces: [], // on-board piece elements: { el, type, color, sq }
+  path: [],    // moves shown on the board: the selected line, plus any moves explored past or instead of it
+  chess: null, // position currently on the board
+  sel: null,   // selected square for click-to-move
+  pool: [],    // games that pass the current filters: { g, o } with o = 'w' | 'd' | 'l' for the user
 };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -561,8 +594,10 @@ function analyze() {
   const tcs = new Set([...document.querySelectorAll('#tc input:checked')].map((i) => i.value));
   const matchUser = !!user && state.games.some((g) => g.white === user || g.black === user);
 
+  cancelBackground();
   const groups = new Map();
   const tot = { w: 0, d: 0, l: 0 };
+  const pool = [];
   for (const g of state.games) {
     if (!tcs.has(g.tc) || !g.sans.length) continue;
     if (matchUser && g[color] !== user) continue;
@@ -577,7 +612,9 @@ function analyze() {
     if (!grp) { grp = { key, sans, w: 0, d: 0, l: 0, games: [] }; groups.set(key, grp); }
     grp[o]++; tot[o]++;
     grp.games.push(g);
+    pool.push({ g, o });
   }
+  state.pool = pool;
   const all = [...groups.values()].map((x) => {
     const n = x.w + x.d + x.l;
     return { ...x, n, score: (x.w + x.d / 2) / n, net: x.w - x.l };
@@ -603,12 +640,13 @@ function analyze() {
   renderList($('strong'), strong, 'No winning lines with enough games yet.');
   renderTable();
   if (engineOn()) weak.forEach((x) => reviewLine(x, 2).then(() => updateFlags(x.key)));
+  checkUnder();
 
   if (!state.lines.some((x) => x.key === state.selectedKey)) {
     const first = weak[0] || strong[0] || state.lines[0];
     select(first ? first.key : null);
   } else {
-    select(state.selectedKey, state.ply);
+    select(state.selectedKey, state.ply, true);
   }
 }
 
@@ -627,6 +665,56 @@ function renderList(el, items, emptyMsg) {
       ${engineOn() ? `<span class="flag" data-flag="${esc(x.key)}">${flagHtml(reviewsDone.get(`${state.color}|${x.key}`))}</span>` : ''}
       <span class="wdl">${wdlBar(x)}</span>
     </button></li>`).join('') : `<li class="none">${emptyMsg}</li>`;
+}
+
+// ---------- Underperforming lines ----------
+// Compare each line's score with what the engine's evaluation of the final position predicts.
+const UNDER_MAX = 30;     // evaluate the 30 most-played lines
+const endFens = new Map();
+function endFen(line) {
+  if (!endFens.has(line.key)) { const f = linePositions(line.sans); endFens.set(line.key, f[f.length - 1]); }
+  return endFens.get(line.key);
+}
+const underCandidates = () => [...state.lines].sort((a, b) => b.n - a.n).slice(0, UNDER_MAX);
+function expectedFor(line) {
+  const res = engine.done.get(posKey(endFen(line)));
+  if (!res || !res.pvs.length) return null;
+  const w = winPct(res.pvs[0]) / 100;
+  return { ev: res.pvs[0], exp: state.color === 'white' ? w : 1 - w };
+}
+function renderUnder() {
+  const el = $('under');
+  if (!engineOn()) { el.innerHTML = '<li class="none">Turn on the engine (under the board) to find these.</li>'; return; }
+  let pending = 0;
+  const items = [];
+  for (const x of underCandidates()) {
+    const e = expectedFor(x);
+    if (!e) { pending++; continue; }
+    if (e.exp >= 0.45 && x.score <= e.exp - 0.1) items.push({ ...x, ...e, drop: (e.exp - x.score) * x.n });
+  }
+  items.sort((a, b) => b.drop - a.drop);
+  const wait = pending ? `<li class="none">Checking ${pending} more line${pending === 1 ? '' : 's'} with the engine…</li>` : '';
+  el.innerHTML = items.slice(0, 6).map((x) => `
+    <li><button class="line${x.key === state.selectedKey ? ' selected' : ''}" data-key="${esc(x.key)}">
+      <span class="top"><span class="mv">${esc(formatLine(x.sans))}</span><span class="net neg" title="Points below what the engine expects">−${x.drop.toFixed(1)}</span></span>
+      <span class="meta" style="display:block">${games(x.n)} · you score ${pct(x.score)}</span>
+      <span class="gap">Engine ${fmtEval(x.ev)} predicts about ${pct(x.exp)}</span>
+      <span class="wdl">${wdlBar(x)}</span>
+    </button></li>`).join('') + (wait || (items.length ? '' : '<li class="none">None found. Your results match your positions.</li>'));
+}
+let underTimer;
+function checkUnder() {
+  renderUnder();
+  if (!engineOn()) return;
+  const color = state.color;
+  for (const x of underCandidates()) {
+    if (expectedFor(x)) continue;
+    evaluate(endFen(x), 2).then(() => {
+      if (state.color !== color) return;
+      clearTimeout(underTimer);
+      underTimer = setTimeout(renderUnder, 150);
+    });
+  }
 }
 
 function renderTable() {
@@ -649,14 +737,16 @@ function renderTable() {
 // ---------- Viewer ----------
 const currentLine = () => state.lines.find((x) => x.key === state.selectedKey);
 
-function select(key, ply) {
+function select(key, ply, keepPath = false) {
   stopPlay();
   state.selectedKey = key;
+  state.sel = null;
   const line = currentLine();
   $('viewer').hidden = !line;
   document.querySelectorAll('[data-key]').forEach((el) => el.classList.toggle('selected', el.dataset.key === key));
   if (!line) return;
-  state.ply = ply ?? line.sans.length;
+  if (!keepPath || !state.path.length) state.path = [...line.sans];
+  state.ply = Math.min(ply ?? line.sans.length, state.path.length);
 
   const named = line.games.find((g) => g.opening) || line.games.find((g) => g.eco);
   $('vTitle').textContent = named?.opening || 'Opening line';
@@ -742,37 +832,175 @@ function renderBoard() {
   const chess = new Chess();
   let last = null;
   for (let i = 0; i < state.ply; i++) {
-    try { last = chess.move(line.sans[i]); } catch { state.ply = i; break; }
+    try { last = chess.move(state.path[i]); } catch { state.ply = i; state.path.length = i; break; }
   }
+  state.chess = chess;
+  state.last = last;
+  renderSquares();
+  syncPieces(chess.board().flat().filter(Boolean));
+  renderMoves(line);
+  renderNext();
+  $('resetLine').hidden = state.path.join(' ') === line.sans.join(' ');
+  $('play').textContent = state.timer ? 'Pause' : 'Play';
+  updateEngine(chess.fen());
+}
+
+// Squares, last-move highlight, selection and legal-move hints
+function renderSquares() {
+  const last = state.last;
+  const dests = new Map(); // square -> 'dot' | 'cap'
+  if (state.sel) for (const m of state.chess.moves({ square: state.sel, verbose: true })) dests.set(m.to, m.captured ? 'cap' : 'dot');
   let html = '';
   for (let r = 0; r < 8; r++) {
     for (let f = 0; f < 8; f++) {
       const ff = flipped() ? 7 - f : f, rr = flipped() ? r : 7 - r; // file index, rank index (0 = rank 1)
       const name = 'abcdefgh'[ff] + (rr + 1);
       const hl = last && (last.from === name || last.to === name);
-      html += `<div class="sq ${(ff + rr) % 2 ? 'l' : 'd'}${hl ? ' hl' : ''}">` +
+      const hint = dests.get(name);
+      html += `<div class="sq ${(ff + rr) % 2 ? 'l' : 'd'}${hl ? ' hl' : ''}${state.sel === name ? ' sel' : ''}${hint ? ` ${hint}` : ''}">` +
         (f === 0 ? `<span class="co r">${rr + 1}</span>` : '') +
         (r === 7 ? `<span class="co f">${'abcdefgh'[ff]}</span>` : '') + '</div>';
     }
   }
   $('squares').innerHTML = html;
-  syncPieces(chess.board().flat().filter(Boolean));
-  renderMoves(line);
-  $('play').textContent = state.timer ? 'Pause' : 'Play';
-  updateEngine(chess.fen());
 }
+
+// Index of the first explored move that is not part of the selected line
+function divergence(line) {
+  let i = 0;
+  while (i < state.path.length && i < line.sans.length && state.path[i] === line.sans[i]) i++;
+  return i;
+}
+
+// Play a move (SAN) from the current position. Continuing along the existing path keeps the rest of it.
+function playMove(san) {
+  stopPlay();
+  state.sel = null;
+  if (state.path[state.ply] !== san) state.path = [...state.path.slice(0, state.ply), san];
+  state.ply++;
+  renderBoard();
+}
+
+// ---------- What happens next (from the user's own games) ----------
+let nextToken = 0;
+function renderNext() {
+  const el = $('vNext');
+  const ply = state.ply, path = state.path, chess = state.chess;
+  const here = state.pool.filter(({ g }) => {
+    if (g.sans.length < ply) return false;
+    for (let i = 0; i < ply; i++) if (g.sans[i] !== path[i]) return false;
+    return true;
+  });
+  const userColor = state.color === 'white' ? 'w' : 'b';
+  const yourMove = chess.turn() === userColor;
+  const head = `<div class="sub">What happens next</div>`;
+  if (!here.length) {
+    el.innerHTML = `${head}<div class="hint">None of your games reached this position. Move pieces on the board to keep exploring with the engine.</div>`;
+    return;
+  }
+  const by = new Map();
+  let ended = 0;
+  for (const { g, o } of here) {
+    const san = g.sans[ply];
+    if (!san) { ended++; continue; }
+    let b = by.get(san);
+    if (!b) { b = { san, w: 0, d: 0, l: 0, n: 0 }; by.set(san, b); }
+    b[o]++; b.n++;
+  }
+  const rows = [...by.values()].sort((a, b) => b.n - a.n);
+  const shown = rows.slice(0, 8);
+  const fen = chess.fen();
+  const hint = `${games(here.length)} reached this position · ${yourMove ? 'your moves' : 'what opponents played'}${ended ? ` · ${ended} ended here` : ''}`;
+  el.innerHTML = `${head}<div class="hint">${hint}</div><ul>${shown.map((b) => {
+    const score = (b.w + b.d / 2) / b.n;
+    return `<li><button data-san="${esc(b.san)}" title="${b.w} won, ${b.d} drawn, ${b.l} lost">
+      <span class="san">${esc(numbered(fen, [b.san]))}</span>
+      <span class="cnt">${games(b.n)}<span class="wdl">${wdlBar(b)}</span></span>
+      <span class="sc ${score < 0.4 ? 'neg' : score > 0.6 ? 'pos' : ''}">${pct(score)}</span>
+      <span class="ev" data-ev></span>
+    </button></li>`;
+  }).join('')}</ul>${rows.length > shown.length ? `<div class="more">+ ${rows.length - shown.length} other move${rows.length - shown.length === 1 ? '' : 's'}</div>` : ''}`;
+
+  if (!engineOn()) return;
+  const token = ++nextToken;
+  const badges = el.querySelectorAll('[data-ev]');
+  shown.forEach((b, i) => {
+    const c = new Chess(fen);
+    try { c.move(b.san); } catch { return; }
+    evaluate(c.fen(), 1).then((res) => {
+      if (token !== nextToken || !res || !res.pvs.length) return;
+      badges[i].textContent = fmtEval(res.pvs[0]);
+      badges[i].className = `ev ${evSide(res.pvs[0])}`;
+    });
+  });
+}
+
+// ---------- Interactive board: click or drag to move ----------
+function squareAt(x, y) {
+  const r = $('board').getBoundingClientRect();
+  const fx = Math.floor(((x - r.left) / r.width) * 8), fy = Math.floor(((y - r.top) / r.height) * 8);
+  if (fx < 0 || fx > 7 || fy < 0 || fy > 7) return null;
+  return flipped() ? 'abcdefgh'[7 - fx] + (fy + 1) : 'abcdefgh'[fx] + (8 - fy);
+}
+function tryMove(from, to) {
+  const m = state.chess.moves({ square: from, verbose: true }).find((x) => x.to === to && (!x.promotion || x.promotion === 'q'));
+  if (!m) return false;
+  playMove(m.san);
+  return true;
+}
+let drag = null;
+$('board').addEventListener('pointerdown', (e) => {
+  if (!state.chess || e.button > 0) return;
+  const sq = squareAt(e.clientX, e.clientY);
+  if (!sq) return;
+  if (state.sel && state.sel !== sq && tryMove(state.sel, sq)) return;
+  const pc = state.chess.get(sq);
+  if (pc && pc.color === state.chess.turn()) {
+    if (state.timer) { stopPlay(); $('play').textContent = 'Play'; }
+    state.sel = sq;
+    renderSquares();
+    const p = state.pieces.find((x) => x.sq === sq);
+    if (p) { drag = { p, from: sq, x: e.clientX, y: e.clientY, moved: false }; $('board').setPointerCapture(e.pointerId); }
+  } else if (state.sel) {
+    state.sel = null;
+    renderSquares();
+  }
+});
+$('board').addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+  drag.moved = true;
+  const r = $('board').getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * 8 - 0.5, y = ((e.clientY - r.top) / r.height) * 8 - 0.5;
+  drag.p.el.classList.add('drag');
+  drag.p.el.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
+});
+const endDrag = (e) => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  d.p.el.classList.remove('drag');
+  if (!d.moved) return; // a click: keep the piece selected for click-to-move
+  const to = e && squareAt(e.clientX, e.clientY);
+  if (!(to && to !== d.from && tryMove(d.from, to))) moveTo(d.p, d.from); // illegal: slide back
+};
+$('board').addEventListener('pointerup', endDrag);
+$('board').addEventListener('pointercancel', () => endDrag(null));
 
 function renderMoves(line) {
   const r = engineOn() && reviewsDone.get(`${state.color}|${line.key}`);
   const flagAt = new Map(r ? r.flags.map((f) => [f.ply, f]) : []);
+  const dv = divergence(line);
+  const path = state.path;
   let mv = '';
-  line.sans.forEach((s, i) => {
-    const f = flagAt.get(i + 1);
+  path.forEach((s, i) => {
+    const f = i < dv ? flagAt.get(i + 1) : null;
     const ann = f ? `<span class="ann ${f.kind}">${ANN[f.kind]}</span>` : '';
-    const m = `<span class="m${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}${ann}</span>`;
+    const m = `<span class="m${i >= dv ? ' x' : ''}${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}${ann}</span>`;
+    if (i === dv && i > 0) mv += `${i % 2 ? '</span> ' : ''}<span class="sep" title="Explored moves">|</span>`;
     if (i % 2 === 0) mv += `<span class="pair"><span class="n">${i / 2 + 1}.</span>${m}`;
-    else mv += ` ${m}`;
-    if (i % 2 === 1 || i === line.sans.length - 1) mv += '</span> ';
+    else mv += `${i === dv ? `<span class="pair"><span class="n">${(i + 1) / 2}...</span>` : ' '}${m}`;
+    if (i % 2 === 1 || i === path.length - 1) mv += '</span> ';
   });
   $('vMoves').innerHTML = mv;
 }
@@ -780,9 +1008,10 @@ function renderMoves(line) {
 function step(to) {
   const line = currentLine();
   if (!line) return;
-  const ply = Math.max(0, Math.min(line.sans.length, to));
+  const ply = Math.max(0, Math.min(state.path.length, to));
   if (ply === state.ply && $('squares').childElementCount) return;
   state.ply = ply;
+  state.sel = null;
   renderBoard();
 }
 function stopPlay() { clearInterval(state.timer); state.timer = null; }
@@ -790,9 +1019,9 @@ function togglePlay() {
   const line = currentLine();
   if (!line) return;
   if (state.timer) { stopPlay(); renderBoard(); return; }
-  if (state.ply >= line.sans.length) { state.ply = 0; renderBoard(); }
+  if (state.ply >= state.path.length) { state.ply = 0; renderBoard(); }
   state.timer = setInterval(() => {
-    if (state.ply >= line.sans.length) { stopPlay(); renderBoard(); return; }
+    if (state.ply >= state.path.length) { stopPlay(); renderBoard(); return; }
     step(state.ply + 1);
   }, 700);
   renderBoard();
@@ -884,6 +1113,16 @@ function evaluate(fen, prio) {
   engine.queue.sort((a, b) => a.prio - b.prio);
   pump();
   return j.promise;
+}
+
+// Drop queued background jobs (e.g. after a filter change); anything still wanted is requested again.
+function cancelBackground() {
+  engine.queue = engine.queue.filter((j) => {
+    if (j.prio < 2) return true;
+    engine.pending.delete(j.key);
+    j.resolve(null);
+    return false;
+  });
 }
 
 async function pump() {
@@ -1082,8 +1321,16 @@ $('downloadLine').addEventListener('click', () => {
 document.addEventListener('click', (e) => {
   const k = e.target.closest('[data-key]');
   if (k) { track('select_line', { color: state.color, depth: Number($('depth').value) }); select(k.dataset.key); $('viewer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+  const nx = e.target.closest('[data-san]');
+  if (nx) { playMove(nx.dataset.san); return; }
   const m = e.target.closest('[data-ply]');
-  if (m) { stopPlay(); step(Number(m.dataset.ply)); return; }
+  if (m) {
+    stopPlay();
+    const line = currentLine();
+    if (line && m.closest('#vReview')) state.path = [...line.sans]; // review items refer to the line itself
+    step(Number(m.dataset.ply));
+    return;
+  }
   const th = e.target.closest('th[data-sort]');
   if (th) {
     state.sort = state.sort.key === th.dataset.sort ? { key: th.dataset.sort, dir: -state.sort.dir } : { key: th.dataset.sort, dir: th.dataset.sort === 'net' ? 1 : -1 };
@@ -1095,12 +1342,14 @@ $('prev').addEventListener('click', () => { stopPlay(); step(state.ply - 1); });
 $('next').addEventListener('click', () => { stopPlay(); step(state.ply + 1); });
 $('last').addEventListener('click', () => { stopPlay(); step(Infinity); });
 $('play').addEventListener('click', togglePlay);
+$('resetLine').addEventListener('click', () => { const line = currentLine(); if (line) { stopPlay(); state.sel = null; state.path = [...line.sans]; state.ply = Math.min(state.ply, line.sans.length); renderBoard(); } });
 $('engineOn').checked = store.get('engine') !== 'off';
 $('engineOn').addEventListener('change', () => { store.set('engine', engineOn() ? 'on' : 'off'); track('engine_toggle', { on: engineOn() }); analyze(); });
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea') || !currentLine()) return;
   const map = { ArrowLeft: state.ply - 1, ArrowRight: state.ply + 1, Home: 0, End: Infinity };
   if (e.key in map) { e.preventDefault(); stopPlay(); step(map[e.key]); }
+  if (e.key === 'Escape' && state.sel) { state.sel = null; renderSquares(); }
 });
 
 // Restore last session / support ?user=name&site=lichess links
