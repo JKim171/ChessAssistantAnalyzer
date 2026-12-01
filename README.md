@@ -4,6 +4,12 @@ Find the openings that win you games, and the ones that lose them.
 
 Enter a Chess.com or Lichess username, or upload a PGN file. The analyzer groups your games by their first N moves and ranks each line by **net wins** (wins minus losses). Lines you play often and lose sit at the top of the "weakest" list. Click any line to replay it on the board, open your recent games with it, or download those games as a PGN.
 
+### Engine analysis
+
+The board has an evaluation bar, a best-move arrow and the engine's top 3 lines. The analyzer also reviews every move you made in a line and marks inaccuracies (`?!`), mistakes (`?`) and blunders (`??`), each with the better move. The weakest-openings list shows where each line first goes wrong.
+
+Evaluations come from Lichess's public cloud database when it has the position, which covers most common openings and is instant. Otherwise Stockfish 17.1 (lite, about a 7 MB download the first time) runs in your browser at depth 16. Only the board position is sent to Lichess, never your games or username. You can switch the engine off with the checkbox under the board.
+
 ## Web app (recommended)
 
 Everything is in one file, `docs/index.html`, and runs in your browser. There's nothing to install.

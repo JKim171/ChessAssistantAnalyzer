@@ -13,6 +13,7 @@
     --accent: #3b6fd8; --accent-ink: #ffffff; --accent-soft: #e8effc;
     --win: #3f9b5b; --draw: #a3abb7; --loss: #d0533f;
     --sq-light: #e6eaee; --sq-dark: #95a8b8; --sq-hl: rgba(255, 210, 60, .5);
+    --arrow: rgba(34, 139, 74, .82);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -132,6 +133,33 @@
   .gamelist .r { font-weight: 600; white-space: nowrap; }
   .info .link { margin-top: 10px; }
 
+  /* Engine */
+  .board-row { display: flex; gap: 8px; }
+  .board-row .board { flex: 1; min-width: 0; }
+  .evalbar { position: relative; width: 12px; flex: none; border-radius: 4px; overflow: hidden; background: #3a3f47; }
+  .evalbar .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f2f3f5; transition: height .45s ease; }
+  .evalbar.flip .fill { bottom: auto; top: 0; }
+  .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+  .arrows line, .arrows path { animation: fadein .3s ease; }
+  .engine-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
+  .engine-line .ev { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+  .toggle input { accent-color: var(--accent); margin: 0; }
+  .pvs { list-style: none; margin: 6px 0 0; padding: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .pvs li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; }
+  .pvs b { color: var(--text); display: inline-block; min-width: 46px; }
+  .ann { margin-left: 1px; font-weight: 700; }
+  .inacc { color: #d9a400; } .mistake { color: #e07b28; } .blunder { color: var(--loss); }
+  .moves .m.cur .ann { color: inherit; }
+  .review { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .review ul { list-style: none; margin: 4px 0 0; padding: 0; }
+  .review li { padding: 6px 8px; margin: 0 -8px; border-radius: 6px; cursor: pointer; color: var(--text); transition: background .15s; }
+  .review li:hover { background: var(--faint); }
+  .review .mvx { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
+  .review .why { color: var(--muted); }
+  .flag { display: block; font-size: 12px; margin: -4px 0 6px; }
+  @media (prefers-reduced-motion: reduce) { .evalbar .fill { transition: none; } .arrows line, .arrows path { animation: none; } }
+
   /* Ranked lists */
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
@@ -236,7 +264,7 @@
         <li>Openings are ranked by <b>net wins</b>, which is wins minus losses.</li>
         <li>Click a line to replay it, open your games with it, or download them.</li>
       </ol>
-      <p>Everything runs in your browser. Your games are never uploaded anywhere.</p>
+      <p>Everything runs in your browser and your games are never uploaded. The engine (Stockfish 17.1) also runs locally. For speed, it first checks Lichess's public evaluation database, sending only the board position.</p>
     </div>
 
     <div id="output" class="results" hidden>
@@ -246,7 +274,10 @@
       <div class="card" id="viewer">
         <div class="viewer-grid">
           <div>
-            <div id="board" class="board cg-wrap" aria-label="Chess board"><div class="squares" id="squares"></div></div>
+            <div class="board-row">
+              <div class="evalbar" id="evalbar" title="Engine evaluation (White's share)"><div class="fill" id="evalfill"></div></div>
+              <div id="board" class="board cg-wrap" aria-label="Chess board"><div class="squares" id="squares"></div><svg class="arrows" id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg></div>
+            </div>
             <div class="nav">
               <button id="first" title="Start (Home)" aria-label="Start">&#9198;&#xFE0E;</button>
               <button id="prev" title="Back (←)" aria-label="Back">&#9664;&#xFE0E;</button>
@@ -254,6 +285,11 @@
               <button id="next" title="Forward (→)" aria-label="Forward">&#9654;&#xFE0E;</button>
               <button id="last" title="End (End)" aria-label="End">&#9197;&#xFE0E;</button>
             </div>
+            <div class="engine-line">
+              <label class="toggle"><input type="checkbox" id="engineOn" checked> Engine</label>
+              <span id="eInfo"><span class="ev" id="eEval"></span> <span class="eco" id="eSrc"></span></span>
+            </div>
+            <ol class="pvs" id="ePvs"></ol>
           </div>
           <div class="info">
             <h2 id="vTitle"></h2>
@@ -264,6 +300,7 @@
               <div class="wdl" id="vBar"></div>
               <div class="legend" id="vLegend"></div>
             </div>
+            <div class="review" id="vReview"></div>
             <div class="sub">Recent games</div>
             <ul class="gamelist" id="vGames"></ul>
             <button id="downloadLine" class="link">Download these games</button>
@@ -311,6 +348,7 @@ const store = {
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (x) => `${Math.round(x * 100)}%`;
+const games = (n) => `${n.toLocaleString()} game${n === 1 ? '' : 's'}`;
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 // ---------- PGN parsing ----------
@@ -533,6 +571,7 @@ function analyze() {
   renderList($('weak'), weak, 'No losing lines with enough games. Nice.');
   renderList($('strong'), strong, 'No winning lines with enough games yet.');
   renderTable();
+  if (engineOn()) weak.forEach((x) => reviewLine(x, 2).then(() => updateFlags(x.key)));
 
   if (!state.lines.some((x) => x.key === state.selectedKey)) {
     const first = weak[0] || strong[0] || state.lines[0];
@@ -553,7 +592,8 @@ function renderList(el, items, emptyMsg) {
   el.innerHTML = items.length ? items.map((x) => `
     <li><button class="line${x.key === state.selectedKey ? ' selected' : ''}" data-key="${esc(x.key)}">
       <span class="top"><span class="mv">${esc(formatLine(x.sans))}</span><span class="net ${x.net < 0 ? 'neg' : 'pos'}">${signed(x.net)}</span></span>
-      <span class="meta" style="display:block">${x.n} games · ${pct(x.score)} score</span>
+      <span class="meta" style="display:block">${games(x.n)} · ${pct(x.score)} score</span>
+      ${engineOn() ? `<span class="flag" data-flag="${esc(x.key)}">${flagHtml(reviewsDone.get(`${state.color}|${x.key}`))}</span>` : ''}
       <span class="wdl">${wdlBar(x)}</span>
     </button></li>`).join('') : `<li class="none">${emptyMsg}</li>`;
 }
@@ -591,7 +631,7 @@ function select(key, ply) {
   $('vTitle').textContent = named?.opening || 'Opening line';
   $('vEco').textContent = named?.eco || '';
   $('vScore').textContent = pct(line.score);
-  $('vCount').textContent = `${line.n} games · ${signed(line.net)} net`;
+  $('vCount').textContent = `${games(line.n)} · ${signed(line.net)} net`;
   $('vBar').innerHTML = wdlBar(line);
   $('vLegend').innerHTML = `<span><i style="background:var(--win)"></i>${line.w} won</span><span><i style="background:var(--draw)"></i>${line.d} drawn</span><span><i style="background:var(--loss)"></i>${line.l} lost</span>`;
 
@@ -605,8 +645,15 @@ function select(key, ply) {
     const label = `${esc(opp)} <span class="d">· ${esc(g.date)} · ${g.tc}</span>`;
     return `<li>${g.link ? `<a href="${esc(g.link)}" target="_blank" rel="noopener">${label}</a>` : `<span>${label}</span>`}<span class="r ${r[1]}">${r[0]}</span></li>`;
   }).join('');
-  $('downloadLine').textContent = `Download these ${line.n} games (.pgn)`;
+  $('downloadLine').textContent = line.n === 1 ? 'Download this game (.pgn)' : `Download these ${line.n} games (.pgn)`;
   renderBoard();
+  renderReview(line);
+  if (engineOn()) {
+    reviewLine(line, 1).then(() => {
+      updateFlags(line.key);
+      if (state.selectedKey === line.key) { renderReview(line); renderMoves(line); }
+    });
+  }
 }
 
 const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
@@ -679,16 +726,24 @@ function renderBoard() {
   }
   $('squares').innerHTML = html;
   syncPieces(chess.board().flat().filter(Boolean));
+  renderMoves(line);
+  $('play').textContent = state.timer ? 'Pause' : 'Play';
+  updateEngine(chess.fen());
+}
 
+function renderMoves(line) {
+  const r = engineOn() && reviewsDone.get(`${state.color}|${line.key}`);
+  const flagAt = new Map(r ? r.flags.map((f) => [f.ply, f]) : []);
   let mv = '';
   line.sans.forEach((s, i) => {
-    const m = `<span class="m${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}</span>`;
+    const f = flagAt.get(i + 1);
+    const ann = f ? `<span class="ann ${f.kind}">${ANN[f.kind]}</span>` : '';
+    const m = `<span class="m${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}${ann}</span>`;
     if (i % 2 === 0) mv += `<span class="pair"><span class="n">${i / 2 + 1}.</span>${m}`;
     else mv += ` ${m}`;
     if (i % 2 === 1 || i === line.sans.length - 1) mv += '</span> ';
   });
   $('vMoves').innerHTML = mv;
-  $('play').textContent = state.timer ? 'Pause' : 'Play';
 }
 
 function step(to) {
@@ -720,6 +775,222 @@ function download(name, text) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- Engine ----------
+// Lichess cloud evaluations first (instant for common opening positions), local Stockfish otherwise.
+const SF = 'https://unpkg.com/stockfish@17.1.0/src/stockfish-17.1-lite-single-03e3232';
+const LOCAL_DEPTH = 16;
+const engine = { worker: null, failed: false, onLine: null, queue: [], busy: false, pending: new Map(), done: new Map(), cloudOff: 0 };
+const reviews = new Map();      // `${color}|${lineKey}` -> Promise<review|null>
+const reviewsDone = new Map();  // same key -> review
+const posKey = (fen) => fen.split(' ').slice(0, 4).join(' ');
+const engineOn = () => $('engineOn').checked;
+
+function startWorker() {
+  if (engine.worker || engine.failed) return;
+  try {
+    const url = URL.createObjectURL(new Blob([`importScripts('${SF}.js')`], { type: 'application/javascript' }));
+    engine.worker = new Worker(`${url}#${encodeURIComponent(`${SF}.wasm`)}`); // the loader reads the .wasm URL from the hash
+    engine.worker.onmessage = (e) => engine.onLine && engine.onLine(String(e.data));
+    engine.worker.onerror = () => { engine.failed = true; engine.onLine && engine.onLine('bestmove (none)'); };
+    engine.worker.postMessage('uci');
+    engine.worker.postMessage('setoption name MultiPV value 3');
+  } catch { engine.failed = true; }
+}
+
+function runLocal(fen) {
+  return new Promise((resolve) => {
+    startWorker();
+    if (engine.failed) return resolve(null);
+    const blackToMove = fen.split(' ')[1] === 'b';
+    const pvs = [];
+    let depth = 0;
+    engine.onLine = (line) => {
+      if (line.startsWith('info') && line.includes(' pv ') && !line.includes('bound')) {
+        const m = line.match(/ depth (\d+).* multipv (\d+) score (cp|mate) (-?\d+).* pv (.+)$/);
+        if (!m) return;
+        const v = (blackToMove ? -1 : 1) * Number(m[4]); // store from White's point of view
+        pvs[Number(m[2]) - 1] = { [m[3]]: v, moves: m[5].trim().split(' ') };
+        depth = Number(m[1]);
+      } else if (line.startsWith('bestmove')) {
+        engine.onLine = null;
+        resolve(engine.failed ? null : { pvs: pvs.filter(Boolean), depth, source: 'Stockfish 17.1' });
+      }
+    };
+    engine.worker.postMessage(`position fen ${fen}`);
+    engine.worker.postMessage(`go depth ${LOCAL_DEPTH}`);
+  });
+}
+
+async function cloudEval(fen) {
+  if (Date.now() < engine.cloudOff) return null;
+  try {
+    const r = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=3`);
+    if (r.status === 429) { engine.cloudOff = Date.now() + 60_000; return null; }
+    if (!r.ok) return null; // 404 = position not in the cloud database
+    const d = await r.json();
+    return {
+      pvs: d.pvs.map((p) => ({ ...(p.mate != null ? { mate: p.mate } : { cp: p.cp }), moves: p.moves.split(' ') })),
+      depth: d.depth, source: 'Lichess cloud',
+    };
+  } catch { return null; }
+}
+
+// prio: 0 = position on the board, 1 = selected line, 2 = background (weakest lines)
+function evaluate(fen, prio) {
+  const key = posKey(fen);
+  if (engine.done.has(key)) return Promise.resolve(engine.done.get(key));
+  const job = engine.pending.get(key);
+  if (job) {
+    if (prio < job.prio) { job.prio = prio; engine.queue.sort((a, b) => a.prio - b.prio); }
+    return job.promise;
+  }
+  const j = { fen, key, prio };
+  j.promise = new Promise((ok) => { j.resolve = ok; });
+  engine.pending.set(key, j);
+  engine.queue.push(j);
+  engine.queue.sort((a, b) => a.prio - b.prio);
+  pump();
+  return j.promise;
+}
+
+async function pump() {
+  if (engine.busy || !engine.queue.length) return;
+  engine.busy = true;
+  const job = engine.queue.shift();
+  const res = (await cloudEval(job.fen)) || (await runLocal(job.fen));
+  engine.pending.delete(job.key);
+  if (res) engine.done.set(job.key, res);
+  job.resolve(res);
+  engine.busy = false;
+  pump();
+}
+
+const winPct = (e) => (e.mate != null ? (e.mate > 0 ? 100 : 0) : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * e.cp)) - 1));
+const fmtEval = (e) => {
+  if (e.mate != null) return `#${e.mate}`;
+  const v = Math.abs(e.cp / 100).toFixed(1);
+  return v === '0.0' ? '0.0' : `${e.cp > 0 ? '+' : '−'}${v}`;
+};
+
+// Lichess writes castling as king-takes-rook (e1h1); convert to the king's real destination.
+function normUci(chess, uci) {
+  const from = uci.slice(0, 2), promotion = uci[4];
+  let to = uci.slice(2, 4);
+  const p = chess.get(from), t = chess.get(to);
+  if (p && p.type === 'k' && t && t.type === 'r' && t.color === p.color) to = (to[0] > from[0] ? 'g' : 'c') + to[1];
+  return { from, to, promotion };
+}
+function pvToSan(fen, moves, max = 8) {
+  const c = new Chess(fen);
+  const out = [];
+  for (const u of moves.slice(0, max)) {
+    try { out.push(c.move(normUci(c, u)).san); } catch { break; }
+  }
+  return out;
+}
+function numbered(fen, sans) {
+  const [, turn, , , , full] = fen.split(' ');
+  let n = Number(full) || 1, white = turn === 'w';
+  return sans.map((s, i) => {
+    const pre = white ? `${n}. ` : i === 0 ? `${n}... ` : '';
+    if (!white) n++;
+    white = !white;
+    return pre + s;
+  }).join(' ');
+}
+
+function linePositions(sans) {
+  const c = new Chess();
+  const fens = [c.fen()];
+  for (const s of sans) { try { c.move(s); } catch { break; } fens.push(c.fen()); }
+  return fens;
+}
+
+// Evaluate every position in a line and flag the user's moves that lose winning chances.
+function reviewLine(line, prio) {
+  const color = state.color;
+  const rk = `${color}|${line.key}`;
+  if (reviews.has(rk)) {
+    if (prio < 2) linePositions(line.sans).forEach((f) => evaluate(f, prio)); // bump priority
+    return reviews.get(rk);
+  }
+  const fens = linePositions(line.sans);
+  const p = Promise.all(fens.map((f) => evaluate(f, prio))).then((evals) => {
+    if (evals.some((e) => !e || !e.pvs.length)) { reviews.delete(rk); return null; }
+    const flags = [];
+    for (let i = 0; i < fens.length - 1; i++) {
+      const whiteMoved = i % 2 === 0;
+      if (whiteMoved !== (color === 'white')) continue;
+      const before = winPct(evals[i].pvs[0]), after = winPct(evals[i + 1].pvs[0]);
+      const loss = whiteMoved ? before - after : after - before;
+      const kind = loss >= 30 ? 'blunder' : loss >= 20 ? 'mistake' : loss >= 10 ? 'inacc' : null;
+      if (!kind) continue;
+      const best = numbered(fens[i], pvToSan(fens[i], evals[i].pvs[0].moves, 1));
+      flags.push({ ply: i + 1, kind, loss, best, before: evals[i].pvs[0], after: evals[i + 1].pvs[0] });
+    }
+    const r = { flags, final: evals[evals.length - 1].pvs[0] };
+    reviewsDone.set(rk, r);
+    return r;
+  });
+  reviews.set(rk, p);
+  return p;
+}
+
+const ANN = { inacc: '?!', mistake: '?', blunder: '??' };
+const KIND = { inacc: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' };
+
+function renderReview(line) {
+  const el = $('vReview');
+  if (!engineOn()) { el.innerHTML = ''; return; }
+  const r = reviewsDone.get(`${state.color}|${line.key}`);
+  if (!r) { el.innerHTML = '<div class="sub" style="margin-top:0">Engine review</div>Checking your moves…'; return; }
+  const end = `Position at the end of the line: <b style="color:var(--text)">${fmtEval(r.final)}</b>`;
+  el.innerHTML = '<div class="sub" style="margin-top:0">Engine review</div>' + (r.flags.length
+    ? `<ul>${r.flags.map((f) => `<li data-ply="${f.ply - 1}">
+        <span class="mvx">${esc(numbered(linePositions(line.sans)[f.ply - 1], [line.sans[f.ply - 1]]))}<span class="ann ${f.kind}">${ANN[f.kind]}</span></span>
+        <span class="${f.kind}">${KIND[f.kind]}</span>
+        <span class="why">· better was <b style="color:var(--text)">${esc(f.best)}</b> (${fmtEval(f.before)} instead of ${fmtEval(f.after)})</span></li>`).join('')}</ul>
+       <div style="margin-top:6px">${end}</div>`
+    : `Your moves hold up. The engine finds no inaccuracies by you here.<br>${end}`);
+}
+
+function flagHtml(r) {
+  if (!r) return '';
+  const f = r.flags[0];
+  return f ? `<span class="${f.kind}">${KIND[f.kind]} on move ${Math.ceil(f.ply / 2)}</span>` : '<span class="eco">No engine-flagged mistakes</span>';
+}
+function updateFlags(key) {
+  const r = reviewsDone.get(`${state.color}|${key}`);
+  document.querySelectorAll('[data-flag]').forEach((el) => { if (el.dataset.flag === key) el.innerHTML = flagHtml(r); });
+}
+
+let evalToken = 0;
+async function updateEngine(fen) {
+  const on = engineOn();
+  $('evalbar').hidden = !on; $('eInfo').hidden = !on; $('ePvs').hidden = !on;
+  $('arrows').innerHTML = '';
+  if (!on) return;
+  $('evalbar').classList.toggle('flip', flipped());
+  const token = ++evalToken;
+  const key = posKey(fen);
+  if (!engine.done.has(key)) { $('eEval').textContent = '…'; $('eSrc').textContent = 'analyzing'; $('ePvs').innerHTML = ''; }
+  const res = await evaluate(fen, 0);
+  if (token !== evalToken) return;
+  if (!res) { $('eEval').textContent = ''; $('eSrc').textContent = 'engine unavailable'; $('ePvs').innerHTML = ''; return; }
+  if (!res.pvs.length) { $('eEval').textContent = ''; $('eSrc').textContent = 'game over'; $('ePvs').innerHTML = ''; return; }
+  const top = res.pvs[0];
+  $('evalfill').style.height = `${winPct(top)}%`;
+  $('eEval').textContent = fmtEval(top);
+  $('eSrc').textContent = `· depth ${res.depth} · ${res.source}`;
+  $('ePvs').innerHTML = res.pvs.map((p) => `<li><b>${fmtEval(p)}</b> ${esc(numbered(fen, pvToSan(fen, p.moves)))}</li>`).join('');
+  const { from, to } = normUci(new Chess(fen), top.moves[0]);
+  const [fx, fy] = xy(from), [tx, ty] = xy(to);
+  const len = Math.hypot(tx - fx, ty - fy), k = (len - 0.32) / len;
+  const x2 = fx + 0.5 + (tx - fx) * k, y2 = fy + 0.5 + (ty - fy) * k;
+  $('arrows').innerHTML = `<defs><marker id="ah" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--arrow)"/></marker></defs>
+    <line x1="${fx + 0.5}" y1="${fy + 0.5}" x2="${x2}" y2="${y2}" style="stroke:var(--arrow)" stroke-width=".17" stroke-linecap="round" marker-end="url(#ah)"/>`;
 }
 
 // ---------- Wiring ----------
@@ -782,6 +1053,8 @@ $('prev').addEventListener('click', () => { stopPlay(); step(state.ply - 1); });
 $('next').addEventListener('click', () => { stopPlay(); step(state.ply + 1); });
 $('last').addEventListener('click', () => { stopPlay(); step(Infinity); });
 $('play').addEventListener('click', togglePlay);
+$('engineOn').checked = store.get('engine') !== 'off';
+$('engineOn').addEventListener('change', () => { store.set('engine', engineOn() ? 'on' : 'off'); analyze(); });
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea') || !currentLine()) return;
   const map = { ArrowLeft: state.ply - 1, ArrowRight: state.ply + 1, Home: 0, End: Infinity };
