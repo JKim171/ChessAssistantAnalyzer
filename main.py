@@ -3,10 +3,12 @@ import tkinter as tk
 from tkinter import filedialog
 import ttkbootstrap as ttk
 import chess.pgn
+import chess.svg
 import io
 import itertools
 import os
-os.environ['path'] += r';C:\Program Files\UniConvertor-2.0rc5\dlls'
+if os.name == 'nt':  # Windows needs the Cairo DLLs on PATH for cairosvg
+    os.environ['PATH'] += r';C:\Program Files\UniConvertor-2.0rc5\dlls'
 from cairosvg import svg2png
 from PIL import ImageTk, Image
 import time

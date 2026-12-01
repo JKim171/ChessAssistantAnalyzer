@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Opening Analyzer</title>
+<meta name="description" content="Find the chess openings that win you games, and the ones that lose them. Pulls your games from Chess.com or Lichess, or reads a PGN file.">
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1d2129; --muted: #626b7a; --border: #dde1e7;
+    --accent: #3b6fd8; --accent-ink: #ffffff; --accent-soft: #e6eefc;
+    --win: #3f9b5b; --draw: #9aa3b0; --loss: #d0533f;
+    --sq-light: #e3e8ee; --sq-dark: #8ea4b6; --sq-hl: rgba(255, 214, 64, .55);
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171c; --panel: #1d2128; --text: #e7eaf0; --muted: #98a1b0; --border: #2e343e;
+      --accent: #6d9bff; --accent-ink: #0d1320; --accent-soft: #23304a;
+      --win: #56b573; --draw: #7d8695; --loss: #e66a55;
+      --sq-light: #c9d3dc; --sq-dark: #6f8799; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+  header.top { padding: 28px 0 8px; }
+  header.top h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
+  header.top p { margin: 4px 0 0; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; padding-top: 16px; padding-bottom: 48px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+  .controls { position: sticky; top: 16px; }
+  @media (max-width: 860px) { .controls { position: static; } }
+  .controls section + section { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 18px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .field { display: block; margin: 12px 0; font-size: 13px; color: var(--muted); }
+  .field input[type=text], .field input[type=number], .field select {
+    display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; font-size: 15px; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+  .field input[type=range] { display: block; width: 100%; margin-top: 6px; accent-color: var(--accent); }
+  .field b { color: var(--text); }
+  fieldset.field { border: 0; padding: 0; }
+  fieldset.field legend { padding: 0; margin-bottom: 6px; }
+  .hint { font-size: 12px; color: var(--muted); margin: -6px 0 10px; }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .5; }
+  .primary, .ghost { width: 100%; padding: 9px 12px; border-radius: 8px; font-weight: 600; }
+  .primary { background: var(--accent); color: var(--accent-ink); border: 0; }
+  .ghost { background: transparent; color: var(--accent); border: 1px solid var(--border); margin-top: 8px; }
+  .tabs, .seg { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 3px; }
+  .tabs button, .seg button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 6px; font-size: 13px; font-weight: 600; }
+  .tabs button.active, .seg button.active { background: var(--panel); color: var(--text); box-shadow: var(--shadow); outline: 1px solid var(--border); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips label { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 13px; cursor: pointer; }
+  .chips input { accent-color: var(--accent); margin: 0; }
+  .drop { display: block; margin: 12px 0; padding: 18px 12px; text-align: center; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 13px; cursor: pointer; overflow-wrap: anywhere; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .status { font-size: 13px; color: var(--muted); min-height: 1.5em; margin: 10px 0 0; }
+  .status.error { color: var(--loss); }
+  .results { display: grid; gap: 20px; min-width: 0; }
+  .empty { color: var(--muted); }
+  .empty h2 { color: var(--text); font-size: 18px; }
+  .empty ol { padding-left: 20px; margin: 8px 0 0; }
+  .summary { font-size: 14px; color: var(--muted); }
+  .summary strong { color: var(--text); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .line { width: 100%; text-align: left; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .line:hover { border-color: var(--accent); }
+  .line.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .line .mv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; display: block; overflow-wrap: anywhere; }
+  .line .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .neg { color: var(--loss); font-weight: 600; } .pos { color: var(--win); font-weight: 600; }
+  .wdl { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 6px; background: var(--border); }
+  .wdl span:nth-child(1) { background: var(--win); } .wdl span:nth-child(2) { background: var(--draw); } .wdl span:nth-child(3) { background: var(--loss); }
+  .none { color: var(--muted); font-size: 13px; }
+  .viewer-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 24px; }
+  @media (max-width: 760px) { .viewer-grid { grid-template-columns: 1fr; } }
+  .board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%; border-radius: 6px; overflow: hidden; user-select: none; }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; font-size: clamp(22px, 5.6vw, 42px); line-height: 1; }
+  .sq.l { background: var(--sq-light); } .sq.d { background: var(--sq-dark); }
+  .sq.hl::after { content: ""; position: absolute; inset: 0; background: var(--sq-hl); }
+  .pc { position: relative; z-index: 1; font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", sans-serif; }
+  .pc.w { color: #fff; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 1px 1px #000; }
+  .pc.b { color: #111; text-shadow: 0 0 1px rgba(255,255,255,.4); }
+  .co { position: absolute; font-size: 10px; font-weight: 700; line-height: 1; opacity: .75; color: #1d2129; }
+  .co.r { top: 3px; left: 3px; } .co.f { bottom: 3px; right: 4px; }
+  .nav { display: flex; gap: 6px; margin-top: 10px; }
+  .nav button { flex: 1; padding: 7px 0; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 8px; }
+  .info h2 { font-size: 18px; margin-bottom: 4px; }
+  .moves { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; line-height: 1.9; margin: 8px 0 0; }
+  .moves .n { color: var(--muted); margin-left: 6px; }
+  .moves .m { padding: 1px 4px; border-radius: 4px; cursor: pointer; }
+  .moves .m:hover { background: var(--accent-soft); }
+  .moves .m.cur { background: var(--accent); color: var(--accent-ink); }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; }
+  .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .gamelist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  .gamelist li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .gamelist a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+  .gamelist .r { font-weight: 600; white-space: nowrap; }
+  .info .ghost { width: auto; padding: 7px 14px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  th[data-sort] { cursor: pointer; } th[data-sort]:hover { color: var(--text); }
+  td.mv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 220px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--accent-soft); }
+  tbody tr.selected { background: var(--accent-soft); }
+  td .wdl { width: 90px; margin: 0; }
+  .muted { color: var(--muted); }
+  footer { color: var(--muted); font-size: 12px; padding-bottom: 32px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>Chess Opening Analyzer</h1>
+    <p>Find the openings that win you games, and the ones that lose them.</p>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <aside class="panel controls">
+    <section>
+      <h2>1. Load your games</h2>
+      <div class="tabs" id="srcTabs">
+        <button data-src="chesscom" class="active">Chess.com</button>
+        <button data-src="lichess">Lichess</button>
+        <button data-src="file">PGN file</button>
+      </div>
+      <label class="field"><span id="userLabel">Username</span>
+        <input type="text" id="username" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your username">
+      </label>
+      <label class="field" id="periodField">Period
+        <select id="period">
+          <option value="3">Last 3 months</option>
+          <option value="12" selected>Last 12 months</option>
+          <option value="36">Last 3 years</option>
+          <option value="0">All time</option>
+        </select>
+      </label>
+      <label class="drop" id="drop" hidden>
+        <input type="file" id="file" accept=".pgn,text/plain" hidden>
+        <span id="dropText">Choose or drop a .pgn file</span>
+      </label>
+      <button id="load" class="primary">Fetch games</button>
+      <p id="status" class="status" aria-live="polite"></p>
+      <button id="downloadAll" class="ghost" disabled>Download all games (.pgn)</button>
+    </section>
+
+    <section>
+      <h2>2. Analyze</h2>
+      <div class="seg" id="colorSeg">
+        <button data-color="white" class="active">As White</button>
+        <button data-color="black">As Black</button>
+      </div>
+      <label class="field">Opening depth: <b id="depthVal">3</b> <span id="depthUnit">moves</span>
+        <input type="range" id="depth" min="1" max="10" value="3">
+      </label>
+      <fieldset class="field">
+        <legend>Time controls</legend>
+        <div class="chips" id="tc">
+          <label><input type="checkbox" value="bullet" checked> Bullet</label>
+          <label><input type="checkbox" value="blitz" checked> Blitz</label>
+          <label><input type="checkbox" value="rapid" checked> Rapid</label>
+          <label><input type="checkbox" value="daily" checked> Daily</label>
+        </div>
+      </fieldset>
+      <label class="field">Minimum games per line
+        <input type="number" id="minGames" min="1" value="3">
+      </label>
+    </section>
+  </aside>
+
+  <section class="results">
+    <div id="empty" class="panel empty">
+      <h2>How it works</h2>
+      <ol>
+        <li>Enter your Chess.com or Lichess username and press <b>Fetch games</b>. You can also upload a PGN file.</li>
+        <li>Pick a color and how many moves deep to compare openings.</li>
+        <li>Your openings are ranked by <b>net wins</b>, which is wins minus losses. Lines you play often and lose show up at the top of the "weakest" list.</li>
+        <li>Click any line to replay it on the board, open your recent games with it, or download those games.</li>
+      </ol>
+      <p>Everything runs in your browser. Your games are never uploaded anywhere.</p>
+    </div>
+
+    <div id="output" class="results" hidden>
+      <div class="summary" id="summary"></div>
+
+      <div class="panel viewer" id="viewer">
+        <div class="viewer-grid">
+          <div>
+            <div id="board" class="board" aria-label="Chess board"></div>
+            <div class="nav">
+              <button id="first" title="Start (Home)">&#9198;</button>
+              <button id="prev" title="Back (←)">&#9664;</button>
+              <button id="play" title="Play">Play</button>
+              <button id="next" title="Forward (→)">&#9654;</button>
+              <button id="last" title="End (End)">&#9197;</button>
+            </div>
+          </div>
+          <div class="info">
+            <h2 id="vTitle"></h2>
+            <div class="muted" id="vEco"></div>
+            <p class="moves" id="vMoves"></p>
+            <div class="stats" id="vStats"></div>
+            <div class="wdl" id="vBar" style="height:8px;margin-top:12px"></div>
+            <h3>Your recent games with this line</h3>
+            <ul class="gamelist" id="vGames"></ul>
+            <button id="downloadLine" class="ghost">Download these games (.pgn)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="panel"><h2>Weakest openings</h2><ol class="lines" id="weak"></ol></div>
+        <div class="panel"><h2>Strongest openings</h2><ol class="lines" id="strong"></ol></div>
+      </div>
+
+      <div class="panel">
+        <h2>All lines <span class="muted" id="allCount"></span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Line</th>
+              <th class="num" data-sort="n">Games</th>
+              <th>W / D / L</th>
+              <th class="num" data-sort="score">Score</th>
+              <th class="num" data-sort="net">Net</th>
+            </tr></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">Games come from the public Chess.com and Lichess APIs.</footer>
+
+<script type="module">
+import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  source: 'chesscom', games: [], label: 'games', color: 'white',
+  lines: [], selectedKey: null, ply: 0, timer: null, sort: { key: 'net', dir: 1 },
+};
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (x) => `${Math.round(x * 100)}%`;
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+
+// ---------- PGN parsing ----------
+function parsePgn(text) {
+  const games = [];
+  let headers = {}, moves = [], raw = [], inMoves = false;
+  const flush = () => {
+    if (moves.length || Object.keys(headers).length) games.push({ headers, movetext: moves.join('\n'), raw: raw.join('\n').trim() });
+    headers = {}; moves = []; raw = []; inMoves = false;
+  };
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    const h = t.match(/^\[(\w+)\s+"(.*)"\]$/);
+    if (h) {
+      if (inMoves) flush();
+      headers[h[1]] = h[2];
+      raw.push(line);
+      continue;
+    }
+    raw.push(line);
+    if (!t) continue;
+    inMoves = true;
+    moves.push(t);
+  }
+  flush();
+  return games;
+}
+
+function sanList(movetext) {
+  let s = movetext.replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
+  let prev;
+  do { prev = s; s = s.replace(/\([^()]*\)/g, ' '); } while (s !== prev); // strip nested variations
+  return s.replace(/\$\d+/g, ' ')
+    .replace(/\d+\.(\.\.)?/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.replace(/[!?]+$/, ''))
+    .filter((t) => t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
+}
+
+function timeClassFromTC(tc) {
+  if (!tc || tc === '-' || tc.includes('/')) return 'daily';
+  const [base, inc = '0'] = tc.split('+');
+  const est = Number(base) + 40 * Number(inc);
+  if (Number.isNaN(est)) return 'rapid';
+  return est < 180 ? 'bullet' : est < 600 ? 'blitz' : 'rapid';
+}
+
+function makeGame(p, extra = {}) {
+  const h = p.headers;
+  if (h.FEN || (h.Variant && !/standard/i.test(h.Variant))) return null; // non-standard start position
+  const site = h.Site && h.Site.startsWith('http') ? h.Site : '';
+  return {
+    whiteName: h.White || '?', blackName: h.Black || '?',
+    white: (h.White || '').toLowerCase(), black: (h.Black || '').toLowerCase(),
+    result: h.Result || '*',
+    sans: sanList(p.movetext),
+    tc: extra.tc || timeClassFromTC(h.TimeControl),
+    link: extra.link || h.Link || site,
+    date: (h.UTCDate || h.Date || '').replace(/\./g, '-'),
+    eco: h.ECO || '', opening: h.Opening || (h.ECOUrl ? decodeURIComponent(h.ECOUrl.split('/').pop()).replace(/-/g, ' ') : ''),
+    raw: p.raw,
+  };
+}
+
+// ---------- Fetching ----------
+function setStatus(msg, isError = false) {
+  $('status').textContent = msg;
+  $('status').classList.toggle('error', isError);
+}
+
+async function getJson(url, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    const r = await fetch(url);
+    if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; }
+    return r;
+  }
+  throw new Error('Rate limited by the server. Wait a minute and try again.');
+}
+
+async function fetchChessCom(user, months) {
+  const r = await getJson(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+  if (r.status === 404) throw new Error(`No Chess.com player named "${user}".`);
+  if (!r.ok) throw new Error(`Chess.com returned an error (${r.status}).`);
+  let { archives = [] } = await r.json();
+  if (months) {
+    const c = new Date(); c.setDate(1); c.setMonth(c.getMonth() - months + 1);
+    const cutoff = c.getFullYear() * 100 + c.getMonth() + 1;
+    archives = archives.filter((u) => { const [y, m] = u.split('/').slice(-2).map(Number); return y * 100 + m >= cutoff; });
+  }
+  const games = [];
+  for (let i = 0; i < archives.length; i++) {
+    setStatus(`Downloading month ${i + 1} of ${archives.length}… (${games.length} games so far)`);
+    const res = await getJson(archives[i]);
+    if (!res.ok) continue;
+    const data = await res.json();
+    for (const g of data.games || []) {
+      if (!g.pgn || g.rules !== 'chess') continue;
+      const [p] = parsePgn(g.pgn);
+      const game = p && makeGame(p, { tc: g.time_class, link: g.url });
+      if (game) games.push(game);
+    }
+  }
+  return games;
+}
+
+async function fetchLichess(user, months) {
+  const params = new URLSearchParams({
+    perfType: 'ultraBullet,bullet,blitz,rapid,classical,correspondence',
+    clocks: 'false', evals: 'false', opening: 'true',
+  });
+  if (months) params.set('since', String(Date.now() - Math.floor(months * 30.44 * 864e5)));
+  const r = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?${params}`, {
+    headers: { Accept: 'application/x-chess-pgn' },
+  });
+  if (r.status === 404) throw new Error(`No Lichess player named "${user}".`);
+  if (r.status === 429) throw new Error('Lichess is rate limiting requests. Wait a minute and try again.');
+  if (!r.ok) throw new Error(`Lichess returned an error (${r.status}).`);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let text = '', count = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const chunk = dec.decode(value, { stream: true });
+    text += chunk;
+    count += (chunk.match(/\[Event /g) || []).length;
+    setStatus(`Downloading from Lichess… ${count} games (Lichess sends about 20 per second)`);
+  }
+  text += dec.decode();
+  return parsePgn(text).map((p) => makeGame(p)).filter(Boolean);
+}
+
+function guessUsername(games) {
+  const counts = new Map();
+  for (const g of games) for (const n of [g.whiteName, g.blackName]) counts.set(n, (counts.get(n) || 0) + 1);
+  let best = null, bestN = 0;
+  for (const [n, c] of counts) if (c > bestN) { best = n; bestN = c; }
+  return bestN > games.length / 2 ? best : '';
+}
+
+async function load() {
+  const user = $('username').value.trim();
+  const months = Number($('period').value);
+  $('load').disabled = true;
+  try {
+    let games;
+    if (state.source === 'file') {
+      const f = $('file').files[0];
+      if (!f) throw new Error('Choose a PGN file first.');
+      setStatus('Reading file…');
+      games = parsePgn(await f.text()).map((p) => makeGame(p)).filter(Boolean);
+      state.label = f.name.replace(/\.pgn$/i, '');
+      if (!user) { const g = guessUsername(games); if (g) $('username').value = g; }
+    } else {
+      if (!user) throw new Error('Enter a username first.');
+      store.set('source', state.source); store.set('username', user);
+      games = state.source === 'chesscom' ? await fetchChessCom(user, months) : await fetchLichess(user, months);
+      state.label = `${user}-${state.source}`;
+    }
+    if (!games.length) throw new Error('No games found.');
+    state.games = games;
+    state.selectedKey = null;
+    setStatus(`Loaded ${games.length.toLocaleString()} games.`);
+    $('downloadAll').disabled = false;
+    analyze();
+  } catch (e) {
+    setStatus(e.message || String(e), true);
+  } finally {
+    $('load').disabled = false;
+  }
+}
+
+// ---------- Analysis ----------
+function analyze() {
+  if (!state.games.length) return;
+  const user = $('username').value.trim().toLowerCase();
+  const depth = Number($('depth').value), plies = depth * 2, color = state.color;
+  const min = Math.max(1, Number($('minGames').value) || 1);
+  const tcs = new Set([...document.querySelectorAll('#tc input:checked')].map((i) => i.value));
+  const matchUser = !!user && state.games.some((g) => g.white === user || g.black === user);
+
+  const groups = new Map();
+  const tot = { w: 0, d: 0, l: 0 };
+  for (const g of state.games) {
+    if (!tcs.has(g.tc) || !g.sans.length) continue;
+    if (matchUser && g[color] !== user) continue;
+    let o;
+    if (g.result === '1/2-1/2') o = 'd';
+    else if (g.result === '1-0') o = color === 'white' ? 'w' : 'l';
+    else if (g.result === '0-1') o = color === 'white' ? 'l' : 'w';
+    else continue;
+    const sans = g.sans.slice(0, plies);
+    const key = sans.join(' ');
+    let grp = groups.get(key);
+    if (!grp) { grp = { key, sans, w: 0, d: 0, l: 0, games: [] }; groups.set(key, grp); }
+    grp[o]++; tot[o]++;
+    grp.games.push(g);
+  }
+  const all = [...groups.values()].map((x) => {
+    const n = x.w + x.d + x.l;
+    return { ...x, n, score: (x.w + x.d / 2) / n, net: x.w - x.l };
+  });
+  state.lines = all.filter((x) => x.n >= min);
+  const weak = state.lines.filter((x) => x.net < 0).sort((a, b) => a.net - b.net || b.n - a.n).slice(0, 8);
+  const strong = state.lines.filter((x) => x.net > 0).sort((a, b) => b.net - a.net || b.n - a.n).slice(0, 8);
+
+  const totalN = tot.w + tot.d + tot.l;
+  const who = matchUser ? `<strong>${esc($('username').value.trim())}</strong>` : 'you';
+  $('summary').innerHTML = totalN
+    ? `${totalN.toLocaleString()} games as ${color} by ${who} · overall <strong>${tot.w}W / ${tot.d}D / ${tot.l}L</strong> (${pct((tot.w + tot.d / 2) / totalN)} score) · ${state.lines.length} lines with ${min}+ games` +
+      (!matchUser ? `<br><span class="neg">Tip:</span> enter your username so only games where you played ${color} are counted. Right now every game in the file is treated as yours.` : '')
+    : `No games match these filters.`;
+
+  $('empty').hidden = true;
+  $('output').hidden = false;
+  renderList($('weak'), weak, 'No losing lines with enough games. Nice.');
+  renderList($('strong'), strong, 'No winning lines with enough games yet.');
+  renderTable();
+
+  if (!state.lines.some((x) => x.key === state.selectedKey)) {
+    const first = weak[0] || strong[0] || state.lines[0];
+    select(first ? first.key : null);
+  } else {
+    select(state.selectedKey, state.ply);
+  }
+}
+
+function formatLine(sans) {
+  return sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${s}` : s)).join(' ');
+}
+function wdlBar(x) {
+  return `<span style="width:${(x.w / x.n) * 100}%"></span><span style="width:${(x.d / x.n) * 100}%"></span><span style="width:${(x.l / x.n) * 100}%"></span>`;
+}
+
+function renderList(el, items, emptyMsg) {
+  el.innerHTML = items.length ? items.map((x) => `
+    <li><button class="line${x.key === state.selectedKey ? ' selected' : ''}" data-key="${esc(x.key)}">
+      <span class="mv">${esc(formatLine(x.sans))}</span>
+      <span class="meta"><span>${x.n} games · ${pct(x.score)}</span><span class="${x.net < 0 ? 'neg' : 'pos'}">${signed(x.net)} net</span></span>
+      <span class="wdl">${wdlBar(x)}</span>
+    </button></li>`).join('') : `<li class="none">${emptyMsg}</li>`;
+}
+
+function renderTable() {
+  const { key, dir } = state.sort;
+  const rows = [...state.lines].sort((a, b) => dir * (a[key] - b[key]) || b.n - a.n).slice(0, 300);
+  $('allCount').textContent = state.lines.length > 300 ? `(top 300 of ${state.lines.length})` : `(${state.lines.length})`;
+  $('tbody').innerHTML = rows.map((x) => `
+    <tr data-key="${esc(x.key)}"${x.key === state.selectedKey ? ' class="selected"' : ''}>
+      <td class="mv">${esc(formatLine(x.sans))}</td>
+      <td class="num">${x.n}</td>
+      <td><div class="wdl">${wdlBar(x)}</div><span class="muted">${x.w} / ${x.d} / ${x.l}</span></td>
+      <td class="num">${pct(x.score)}</td>
+      <td class="num ${x.net < 0 ? 'neg' : x.net > 0 ? 'pos' : ''}">${signed(x.net)}</td>
+    </tr>`).join('');
+  document.querySelectorAll('th[data-sort]').forEach((th) => {
+    th.textContent = th.textContent.replace(/ [▲▼]$/, '') + (th.dataset.sort === key ? (dir > 0 ? ' ▲' : ' ▼') : '');
+  });
+}
+
+// ---------- Viewer ----------
+const currentLine = () => state.lines.find((x) => x.key === state.selectedKey);
+
+function select(key, ply) {
+  stopPlay();
+  state.selectedKey = key;
+  const line = currentLine();
+  $('viewer').hidden = !line;
+  document.querySelectorAll('[data-key]').forEach((el) => el.classList.toggle('selected', el.dataset.key === key));
+  if (!line) return;
+  state.ply = ply ?? line.sans.length;
+
+  const eco = line.games.find((g) => g.opening || g.eco);
+  $('vTitle').textContent = `${line.n} games · ${pct(line.score)} score`;
+  $('vEco').textContent = eco ? [eco.eco, eco.opening].filter(Boolean).join(' · ') : '';
+  $('vStats').innerHTML = [
+    ['Wins', line.w, 'pos'], ['Draws', line.d, ''], ['Losses', line.l, 'neg'], ['Net', signed(line.net), line.net < 0 ? 'neg' : line.net > 0 ? 'pos' : ''],
+  ].map(([k, v, c]) => `<div class="stat"><div class="v ${c}">${v}</div><div class="k">${k}</div></div>`).join('');
+  $('vBar').innerHTML = wdlBar(line);
+
+  const user = $('username').value.trim().toLowerCase();
+  const recent = [...line.games].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  $('vGames').innerHTML = recent.map((g) => {
+    const asWhite = user ? g.white === user : state.color === 'white';
+    const opp = asWhite ? g.blackName : g.whiteName;
+    const won = (g.result === '1-0') === asWhite && g.result !== '1/2-1/2';
+    const r = g.result === '1/2-1/2' ? ['Draw', 'muted'] : won ? ['Win', 'pos'] : ['Loss', 'neg'];
+    const label = `vs ${esc(opp)} · ${esc(g.date)} · ${g.tc}`;
+    return `<li>${g.link ? `<a href="${esc(g.link)}" target="_blank" rel="noopener">${label}</a>` : `<span>${label}</span>`}<span class="r ${r[1]}">${r[0]}</span></li>`;
+  }).join('');
+  $('downloadLine').textContent = `Download these ${line.n} games (.pgn)`;
+  renderBoard();
+}
+
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+
+function renderBoard() {
+  const line = currentLine();
+  if (!line) return;
+  const chess = new Chess();
+  let last = null;
+  for (let i = 0; i < state.ply; i++) {
+    try { last = chess.move(line.sans[i]); } catch { state.ply = i; break; }
+  }
+  const b = chess.board();
+  const flip = state.color === 'black';
+  let html = '';
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const rr = flip ? 7 - r : r, ff = flip ? 7 - f : f;
+      const name = 'abcdefgh'[ff] + (8 - rr);
+      const p = b[rr][ff];
+      let cls = `sq ${(rr + ff) % 2 ? 'd' : 'l'}`;
+      if (last && (last.from === name || last.to === name)) cls += ' hl';
+      html += `<div class="${cls}">` +
+        (f === 0 ? `<span class="co r">${8 - rr}</span>` : '') +
+        (r === 7 ? `<span class="co f">${'abcdefgh'[ff]}</span>` : '') +
+        (p ? `<span class="pc ${p.color}">${GLYPH[p.type]}︎</span>` : '') + '</div>';
+    }
+  }
+  $('board').innerHTML = html;
+  $('vMoves').innerHTML = line.sans.map((s, i) =>
+    (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') +
+    `<span class="m${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}</span>`).join(' ');
+  $('play').textContent = state.timer ? 'Pause' : 'Play';
+}
+
+function step(to) {
+  const line = currentLine();
+  if (!line) return;
+  state.ply = Math.max(0, Math.min(line.sans.length, to));
+  renderBoard();
+}
+function stopPlay() { clearInterval(state.timer); state.timer = null; }
+function togglePlay() {
+  const line = currentLine();
+  if (!line) return;
+  if (state.timer) { stopPlay(); renderBoard(); return; }
+  if (state.ply >= line.sans.length) state.ply = 0;
+  state.timer = setInterval(() => {
+    if (state.ply >= line.sans.length) { stopPlay(); renderBoard(); return; }
+    step(state.ply + 1);
+  }, 650);
+  renderBoard();
+}
+
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/x-chess-pgn' }));
+  a.download = name.replace(/[^\w.-]+/g, '_');
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- Wiring ----------
+function setSource(src) {
+  state.source = src;
+  document.querySelectorAll('#srcTabs button').forEach((b) => b.classList.toggle('active', b.dataset.src === src));
+  const file = src === 'file';
+  $('periodField').hidden = file;
+  $('drop').hidden = !file;
+  $('userLabel').textContent = file ? 'Your username (optional, auto-detected)' : src === 'chesscom' ? 'Chess.com username' : 'Lichess username';
+  $('load').textContent = file ? 'Analyze file' : 'Fetch games';
+}
+
+$('srcTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSource(b.dataset.src); });
+$('colorSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.color = b.dataset.color;
+  document.querySelectorAll('#colorSeg button').forEach((x) => x.classList.toggle('active', x === b));
+  analyze();
+});
+$('depth').addEventListener('input', () => {
+  $('depthVal').textContent = $('depth').value;
+  $('depthUnit').textContent = $('depth').value === '1' ? 'move' : 'moves';
+  analyze();
+});
+$('tc').addEventListener('change', analyze);
+$('minGames').addEventListener('input', analyze);
+let userTimer;
+$('username').addEventListener('input', () => { clearTimeout(userTimer); userTimer = setTimeout(analyze, 300); });
+$('username').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+$('load').addEventListener('click', load);
+$('file').addEventListener('change', () => { const f = $('file').files[0]; $('dropText').textContent = f ? f.name : 'Choose or drop a .pgn file'; });
+const drop = $('drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files.length) { $('file').files = e.dataTransfer.files; $('file').dispatchEvent(new Event('change')); }
+});
+
+$('downloadAll').addEventListener('click', () => download(`${state.label}.pgn`, state.games.map((g) => g.raw).join('\n\n') + '\n'));
+$('downloadLine').addEventListener('click', () => {
+  const line = currentLine();
+  if (line) download(`${state.label}-${state.color}-${line.sans.join('_')}.pgn`, line.games.map((g) => g.raw).join('\n\n') + '\n');
+});
+
+document.addEventListener('click', (e) => {
+  const k = e.target.closest('[data-key]');
+  if (k) { select(k.dataset.key); $('viewer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+  const m = e.target.closest('[data-ply]');
+  if (m) { stopPlay(); step(Number(m.dataset.ply)); return; }
+  const th = e.target.closest('th[data-sort]');
+  if (th) {
+    state.sort = state.sort.key === th.dataset.sort ? { key: th.dataset.sort, dir: -state.sort.dir } : { key: th.dataset.sort, dir: th.dataset.sort === 'net' ? 1 : -1 };
+    renderTable();
+  }
+});
+$('first').addEventListener('click', () => { stopPlay(); step(0); });
+$('prev').addEventListener('click', () => { stopPlay(); step(state.ply - 1); });
+$('next').addEventListener('click', () => { stopPlay(); step(state.ply + 1); });
+$('last').addEventListener('click', () => { stopPlay(); step(Infinity); });
+$('play').addEventListener('click', togglePlay);
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea') || !currentLine()) return;
+  const map = { ArrowLeft: state.ply - 1, ArrowRight: state.ply + 1, Home: 0, End: Infinity };
+  if (e.key in map) { e.preventDefault(); stopPlay(); step(map[e.key]); }
+});
+
+// Restore last session / support ?user=name&site=lichess links
+const qs = new URLSearchParams(location.search);
+setSource(qs.get('site') === 'lichess' ? 'lichess' : qs.get('site') === 'chesscom' ? 'chesscom' : store.get('source') === 'lichess' ? 'lichess' : 'chesscom');
+$('username').value = qs.get('user') || store.get('username') || '';
+if (qs.get('user')) load();
+</script>
+</body>
+</html>
