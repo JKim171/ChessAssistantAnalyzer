@@ -237,6 +237,9 @@
   .next ul { list-style: none; margin: 0; padding: 0; }
   .next button { display: grid; grid-template-columns: 84px minmax(0, 1fr) 40px 52px; align-items: center; gap: 10px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border: 0; background: transparent; border-radius: 6px; text-align: left; font-size: 13px; transition: background .15s; }
   .next button:hover { background: var(--faint); }
+  .next button.kb { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .next .keys { font-size: 11px; color: var(--muted); margin: -2px 0 6px; }
+  .next kbd { display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 2px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; color: var(--text); background: var(--panel); }
   .next .san { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
   .next .cnt { color: var(--muted); font-size: 12px; }
   .next .cnt .wdl { margin-top: 3px; }
@@ -403,6 +406,8 @@ const state = {
   chess: null, // position currently on the board
   sel: null,   // selected square for click-to-move
   pool: [],    // games that pass the current filters: { g, o } with o = 'w' | 'd' | 'l' for the user
+  next: [],    // moves listed in "What happens next" (SAN), for keyboard selection
+  nextIdx: 0,  // highlighted row: what the right arrow plays
 };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -897,6 +902,7 @@ function renderNext() {
   const userColor = state.color === 'white' ? 'w' : 'b';
   const yourMove = chess.turn() === userColor;
   const head = `<div class="sub">What happens next</div>`;
+  state.next = [];
   if (!here.length) {
     el.innerHTML = `${head}<div class="hint">None of your games reached this position. Move pieces on the board to keep exploring with the engine.</div>`;
     return;
@@ -913,10 +919,16 @@ function renderNext() {
   const rows = [...by.values()].sort((a, b) => b.n - a.n);
   const shown = rows.slice(0, 8);
   const fen = chess.fen();
+  // Highlight the move already on the path (so stepping back and forward retraces it), else the most played.
+  // -1 = the path continues with a move none of these games played: the right arrow keeps following it.
+  state.next = shown.map((b) => b.san);
+  state.nextIdx = state.next.indexOf(path[ply]);
+  if (state.nextIdx < 0 && !path[ply]) state.nextIdx = 0;
   const hint = `${games(here.length)} reached this position · ${yourMove ? 'your moves' : 'what opponents played'}${ended ? ` · ${ended} ended here` : ''}`;
-  el.innerHTML = `${head}<div class="hint">${hint}</div><ul>${shown.map((b) => {
+  const keys = shown.length > 1 ? '<div class="keys"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>→</kbd> play</div>' : '';
+  el.innerHTML = `${head}<div class="hint">${hint}</div>${keys}<ul>${shown.map((b, i) => {
     const score = (b.w + b.d / 2) / b.n;
-    return `<li><button data-san="${esc(b.san)}" title="${b.w} won, ${b.d} drawn, ${b.l} lost">
+    return `<li><button data-san="${esc(b.san)}" class="${i === state.nextIdx ? 'kb' : ''}" title="${b.w} won, ${b.d} drawn, ${b.l} lost">
       <span class="san">${esc(numbered(fen, [b.san]))}</span>
       <span class="cnt">${games(b.n)}<span class="wdl">${wdlBar(b)}</span></span>
       <span class="sc ${score < 0.4 ? 'neg' : score > 0.6 ? 'pos' : ''}">${pct(score)}</span>
@@ -936,6 +948,12 @@ function renderNext() {
       badges[i].className = `ev ${evSide(res.pvs[0])}`;
     });
   });
+}
+
+// Up/Down only pick a move while the board is visible; otherwise they scroll the page as usual
+function viewerOnScreen() {
+  const r = $('viewer').getBoundingClientRect();
+  return r.bottom > 80 && r.top < innerHeight - 80;
 }
 
 // ---------- Interactive board: click or drag to move ----------
@@ -1353,6 +1371,14 @@ $('engineOn').addEventListener('change', () => { store.set('engine', engineOn() 
 document.addEventListener('keydown', (e) => {
   // Let typing fields and keyboard-focused controls keep their keys; everything else steps through moves
   if (e.target.matches('input[type=text], input[type=number], select, textarea, input[type=range]:focus-visible') || !currentLine()) return;
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && state.next.length > 1 && viewerOnScreen()) {
+    e.preventDefault();
+    const n = state.next.length;
+    state.nextIdx = state.nextIdx < 0 ? 0 : (state.nextIdx + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    $('vNext').querySelectorAll('[data-san]').forEach((b, i) => b.classList.toggle('kb', i === state.nextIdx));
+    return;
+  }
+  if (e.key === 'ArrowRight' && state.nextIdx >= 0 && state.next.length) { e.preventDefault(); playMove(state.next[state.nextIdx]); return; }
   const map = { ArrowLeft: state.ply - 1, ArrowRight: state.ply + 1, Home: 0, End: Infinity };
   if (e.key in map) { e.preventDefault(); stopPlay(); step(map[e.key]); }
   if (e.key === 'Escape' && state.sel) { state.sel = null; renderSquares(); }

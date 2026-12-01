@@ -6,7 +6,7 @@ Enter a Chess.com or Lichess username, or upload a PGN file. The analyzer groups
 
 ### Exploring past the opening
 
-The board is interactive: drag a piece or click it and then a highlighted square to try any move, and the engine follows along. **What happens next** lists the moves played from the current position in your own games, with your score after each one and the engine's evaluation. Click one to play it. This shows where a line that looks fine turns bad, for example a reply you score badly against. **Back to line** returns to the opening.
+The board is interactive: drag a piece or click it and then a highlighted square to try any move, and the engine follows along. **What happens next** lists the moves played from the current position in your own games, with your score after each one and the engine's evaluation. Click one to play it, or use the keyboard: **↑/↓** choose a move, **→** plays it, **←** steps back. The right arrow keeps following moves you've already played, so stepping back and forward retraces your path. This shows where a line that looks fine turns bad, for example a reply you score badly against. **Back to line** returns to the opening.
 
 **Underperforming openings** lists lines where the engine rates your position well after the opening but your score is at least 10% below what that evaluation predicts. That usually means the problem comes later in the game.
 
