@@ -142,7 +142,11 @@
   .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
   .arrows line, .arrows path { animation: fadein .3s ease; }
   .engine-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
-  .engine-line .ev { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; }
+  .engine-line .ev { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; padding: 2px 8px; border-radius: 6px; border: 1px solid transparent; transition: background .3s, color .3s; }
+  .engine-line .ev:empty { display: none; }
+  .ev.w { background: #f2f3f5; color: #15181d; border-color: #d5d9df; }
+  .ev.b { background: #15181d; color: #f2f3f5; border-color: #3a3f47; }
+  .ev.eq { background: var(--faint); color: var(--text); }
   .toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
   .toggle input { accent-color: var(--accent); margin: 0; }
   .pvs { list-style: none; margin: 6px 0 0; padding: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
@@ -975,7 +979,7 @@ async function updateEngine(fen) {
   $('evalbar').classList.toggle('flip', flipped());
   const token = ++evalToken;
   const key = posKey(fen);
-  if (!engine.done.has(key)) { $('eEval').textContent = '…'; $('eSrc').textContent = 'analyzing'; $('ePvs').innerHTML = ''; }
+  if (!engine.done.has(key)) { $('eEval').className = 'ev eq'; $('eEval').textContent = '…'; $('eSrc').textContent = 'analyzing'; $('ePvs').innerHTML = ''; }
   const res = await evaluate(fen, 0);
   if (token !== evalToken) return;
   if (!res) { $('eEval').textContent = ''; $('eSrc').textContent = 'engine unavailable'; $('ePvs').innerHTML = ''; return; }
@@ -983,6 +987,8 @@ async function updateEngine(fen) {
   const top = res.pvs[0];
   $('evalfill').style.height = `${winPct(top)}%`;
   $('eEval').textContent = fmtEval(top);
+  const side = top.mate != null ? Math.sign(top.mate) : fmtEval(top) === '0.0' ? 0 : Math.sign(top.cp);
+  $('eEval').className = `ev ${side > 0 ? 'w' : side < 0 ? 'b' : 'eq'}`;
   $('eSrc').textContent = `· depth ${res.depth} · ${res.source}`;
   $('ePvs').innerHTML = res.pvs.map((p) => `<li><b>${fmtEval(p)}</b> ${esc(numbered(fen, pvToSan(fen, p.moves)))}</li>`).join('');
   const { from, to } = normUci(new Chess(fen), top.moves[0]);
