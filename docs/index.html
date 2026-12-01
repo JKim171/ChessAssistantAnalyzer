@@ -5,118 +5,162 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chess Opening Analyzer</title>
 <meta name="description" content="Find the chess openings that win you games, and the ones that lose them. Pulls your games from Chess.com or Lichess, or reads a PGN file.">
+<!-- Piece images: cburnett set by Colin M.L. Burnett (GPLv2+ / CC BY-SA 3.0), via the chessground package -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.1.1/assets/chessground.cburnett.css">
 <style>
   :root {
-    --bg: #f4f5f7; --panel: #ffffff; --text: #1d2129; --muted: #626b7a; --border: #dde1e7;
-    --accent: #3b6fd8; --accent-ink: #ffffff; --accent-soft: #e6eefc;
-    --win: #3f9b5b; --draw: #9aa3b0; --loss: #d0533f;
-    --sq-light: #e3e8ee; --sq-dark: #8ea4b6; --sq-hl: rgba(255, 214, 64, .55);
-    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2129; --muted: #6b7381; --faint: #eef0f3; --border: #e3e6ea;
+    --accent: #3b6fd8; --accent-ink: #ffffff; --accent-soft: #e8effc;
+    --win: #3f9b5b; --draw: #a3abb7; --loss: #d0533f;
+    --sq-light: #e6eaee; --sq-dark: #95a8b8; --sq-hl: rgba(255, 210, 60, .5);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #14171c; --panel: #1d2128; --text: #e7eaf0; --muted: #98a1b0; --border: #2e343e;
-      --accent: #6d9bff; --accent-ink: #0d1320; --accent-soft: #23304a;
-      --win: #56b573; --draw: #7d8695; --loss: #e66a55;
-      --sq-light: #c9d3dc; --sq-dark: #6f8799; --shadow: none;
+      --bg: #13161b; --panel: #1b1f26; --text: #e7eaf0; --muted: #8e97a6; --faint: #222730; --border: #2a3039;
+      --accent: #6d9bff; --accent-ink: #0d1320; --accent-soft: #212c42;
+      --win: #56b573; --draw: #6f7887; --loss: #e66a55;
+      --sq-light: #cfd8e0; --sq-dark: #7b93a6; --sq-hl: rgba(255, 210, 60, .45);
     }
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-  header.top { padding: 28px 0 8px; }
-  header.top h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
-  header.top p { margin: 4px 0 0; color: var(--muted); }
-  .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; padding-top: 16px; padding-bottom: 48px; align-items: start; }
-  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
-  .controls { position: sticky; top: 16px; }
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 16px; }
+  header.top { padding: 32px 0 4px; }
+  header.top h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  header.top p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 32px; padding-top: 24px; padding-bottom: 56px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; gap: 24px; } }
+
+  /* Sidebar */
+  .controls { position: sticky; top: 24px; display: grid; gap: 28px; }
   @media (max-width: 860px) { .controls { position: static; } }
-  .controls section + section { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 18px; }
-  h2 { font-size: 15px; margin: 0 0 12px; }
-  h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .field { display: block; margin: 12px 0; font-size: 13px; color: var(--muted); }
-  .field input[type=text], .field input[type=number], .field select {
+  .label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 10px; }
+  .field { display: block; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=number], select {
     display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; font-size: 15px; color: var(--text);
-    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
-  .field input[type=range] { display: block; width: 100%; margin-top: 6px; accent-color: var(--accent); }
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; transition: border-color .15s; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  input[type=range] { display: block; width: 100%; margin-top: 8px; accent-color: var(--accent); }
   .field b { color: var(--text); }
-  fieldset.field { border: 0; padding: 0; }
-  fieldset.field legend { padding: 0; margin-bottom: 6px; }
-  .hint { font-size: 12px; color: var(--muted); margin: -6px 0 10px; }
-  button { font: inherit; cursor: pointer; }
-  button:disabled { cursor: not-allowed; opacity: .5; }
-  .primary, .ghost { width: 100%; padding: 9px 12px; border-radius: 8px; font-weight: 600; }
-  .primary { background: var(--accent); color: var(--accent-ink); border: 0; }
-  .ghost { background: transparent; color: var(--accent); border: 1px solid var(--border); margin-top: 8px; }
-  .tabs, .seg { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 3px; }
-  .tabs button, .seg button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 6px; font-size: 13px; font-weight: 600; }
-  .tabs button.active, .seg button.active { background: var(--panel); color: var(--text); box-shadow: var(--shadow); outline: 1px solid var(--border); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chips label { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 13px; cursor: pointer; }
-  .chips input { accent-color: var(--accent); margin: 0; }
-  .drop { display: block; margin: 12px 0; padding: 18px 12px; text-align: center; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 13px; cursor: pointer; overflow-wrap: anywhere; }
-  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  .status { font-size: 13px; color: var(--muted); min-height: 1.5em; margin: 10px 0 0; }
+  button { font: inherit; cursor: pointer; color: inherit; }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  .primary { width: 100%; margin-top: 14px; padding: 9px 12px; border-radius: 8px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border: 0; transition: filter .15s; }
+  .primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); font-size: 13px; font-weight: 600; }
+  .link:hover:not(:disabled) { text-decoration: underline; }
+  .tabs { display: flex; gap: 2px; background: var(--faint); border-radius: 9px; padding: 3px; }
+  .tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 7px; font-size: 13px; font-weight: 600; transition: background .15s, color .15s; }
+  .tabs button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .drop { display: block; margin-top: 12px; padding: 16px 12px; text-align: center; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 13px; cursor: pointer; overflow-wrap: anywhere; transition: border-color .15s, background .15s; }
+  .drop.over, .drop:hover { border-color: var(--accent); }
+  .status { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+  .status:empty { display: none; }
   .status.error { color: var(--loss); }
-  .results { display: grid; gap: 20px; min-width: 0; }
-  .empty { color: var(--muted); }
-  .empty h2 { color: var(--text); font-size: 18px; }
-  .empty ol { padding-left: 20px; margin: 8px 0 0; }
-  .summary { font-size: 14px; color: var(--muted); }
-  .summary strong { color: var(--text); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
-  .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .line { width: 100%; text-align: left; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-  .line:hover { border-color: var(--accent); }
-  .line.selected { border-color: var(--accent); background: var(--accent-soft); }
-  .line .mv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; display: block; overflow-wrap: anywhere; }
-  .line .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .neg { color: var(--loss); font-weight: 600; } .pos { color: var(--win); font-weight: 600; }
-  .wdl { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 6px; background: var(--border); }
+  details.more { margin-top: 14px; font-size: 13px; }
+  details.more summary { cursor: pointer; color: var(--muted); list-style: none; }
+  details.more summary::-webkit-details-marker { display: none; }
+  details.more summary::before { content: "+ "; }
+  details.more[open] summary::before { content: "\2212 "; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chips label { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 13px; cursor: pointer; }
+  .chips input { accent-color: var(--accent); margin: 0; }
+
+  /* Main */
+  .results { display: grid; gap: 28px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
+  .empty { color: var(--muted); max-width: 560px; }
+  .empty h2 { color: var(--text); font-size: 17px; margin: 0 0 8px; }
+  .empty ol { padding-left: 20px; margin: 0; display: grid; gap: 6px; }
+  .empty p { margin: 14px 0 0; font-size: 13px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 28px; }
+  .summary .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .summary .k { font-size: 12px; color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); margin-top: -16px; }
+  h2.section { font-size: 15px; margin: 0 0 10px; }
+  .neg { color: var(--loss); } .pos { color: var(--win); }
+  .wdl { display: flex; height: 4px; border-radius: 2px; overflow: hidden; background: var(--faint); }
+  .wdl span { transition: width .35s ease; }
   .wdl span:nth-child(1) { background: var(--win); } .wdl span:nth-child(2) { background: var(--draw); } .wdl span:nth-child(3) { background: var(--loss); }
-  .none { color: var(--muted); font-size: 13px; }
-  .viewer-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 24px; }
+
+  /* Viewer */
+  .viewer-grid { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 28px; align-items: start; }
   @media (max-width: 760px) { .viewer-grid { grid-template-columns: 1fr; } }
-  .board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%; border-radius: 6px; overflow: hidden; user-select: none; }
-  .sq { position: relative; display: flex; align-items: center; justify-content: center; font-size: clamp(22px, 5.6vw, 42px); line-height: 1; }
+  .board { position: relative; width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; user-select: none; }
+  .squares { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); }
+  .sq { position: relative; }
   .sq.l { background: var(--sq-light); } .sq.d { background: var(--sq-dark); }
-  .sq.hl::after { content: ""; position: absolute; inset: 0; background: var(--sq-hl); }
-  .pc { position: relative; z-index: 1; font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", sans-serif; }
-  .pc.w { color: #fff; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 1px 1px #000; }
-  .pc.b { color: #111; text-shadow: 0 0 1px rgba(255,255,255,.4); }
-  .co { position: absolute; font-size: 10px; font-weight: 700; line-height: 1; opacity: .75; color: #1d2129; }
+  .sq.hl::after { content: ""; position: absolute; inset: 0; background: var(--sq-hl); animation: fadein .25s ease; }
+  .co { position: absolute; font-size: 10px; font-weight: 700; line-height: 1; }
+  .sq.l .co { color: var(--sq-dark); } .sq.d .co { color: var(--sq-light); }
   .co.r { top: 3px; left: 3px; } .co.f { bottom: 3px; right: 4px; }
-  .nav { display: flex; gap: 6px; margin-top: 10px; }
-  .nav button { flex: 1; padding: 7px 0; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 8px; }
-  .info h2 { font-size: 18px; margin-bottom: 4px; }
-  .moves { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; line-height: 1.9; margin: 8px 0 0; }
-  .moves .n { color: var(--muted); margin-left: 6px; }
-  .moves .m { padding: 1px 4px; border-radius: 4px; cursor: pointer; }
-  .moves .m:hover { background: var(--accent-soft); }
+  .board piece {
+    position: absolute; top: 0; left: 0; width: 12.5%; height: 12.5%; z-index: 1;
+    background-size: cover; will-change: transform;
+    transition: transform .3s cubic-bezier(.25, .8, .3, 1), opacity .25s ease, scale .25s ease;
+  }
+  .board piece.moving { z-index: 2; }
+  .board piece.enter { opacity: 0; scale: .7; }
+  .board piece.gone { opacity: 0; scale: .7; }
+  @keyframes fadein { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .board piece, .wdl span { transition: none; } .sq.hl::after { animation: none; } }
+  .nav { display: flex; justify-content: center; gap: 4px; margin-top: 10px; }
+  .nav button { width: 40px; height: 34px; border: 0; background: transparent; color: var(--muted); border-radius: 8px; font-size: 14px; transition: background .15s, color .15s; }
+  .nav button:hover { background: var(--faint); color: var(--text); }
+  .nav #play { width: 64px; font-weight: 600; font-size: 13px; }
+  .info h2 { font-size: 18px; margin: 0; line-height: 1.3; }
+  .info .eco { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .moves { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; line-height: 2; margin: 14px 0 0; }
+  .moves .pair { white-space: nowrap; margin-right: 6px; }
+  .moves .n { color: var(--muted); margin-right: 2px; }
+  .moves .m { padding: 2px 4px; border-radius: 4px; cursor: pointer; transition: background .15s, color .15s; }
+  .moves .m:hover { background: var(--faint); }
   .moves .m.cur { background: var(--accent); color: var(--accent-ink); }
-  .stats { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; }
-  .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stat .k { font-size: 12px; color: var(--muted); }
+  .record { margin-top: 18px; }
+  .record .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; margin-bottom: 8px; }
+  .record .big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .record .wdl { height: 6px; border-radius: 3px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .sub { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 22px 0 4px; }
   .gamelist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
-  .gamelist li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
-  .gamelist a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+  .gamelist li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; }
+  .gamelist a { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+  .gamelist a:hover { color: var(--accent); }
+  .gamelist .d { color: var(--muted); }
   .gamelist .r { font-weight: 600; white-space: nowrap; }
-  .info .ghost { width: auto; padding: 7px 14px; }
-  .table-wrap { overflow-x: auto; }
+  .info .link { margin-top: 10px; }
+
+  /* Ranked lists */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .lines { list-style: none; margin: 0; padding: 0; }
+  .line { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 10px 10px; margin: 0 -10px; width: calc(100% + 20px); transition: background .15s; }
+  .line:hover { background: var(--faint); }
+  .line.selected { background: var(--accent-soft); }
+  .line .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .line .mv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .line .net { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .line .meta { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+  .none { color: var(--muted); font-size: 13px; padding: 6px 0; }
+
+  /* All lines */
+  details.all summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--muted); list-style: none; }
+  details.all summary::-webkit-details-marker { display: none; }
+  details.all summary:hover { color: var(--text); }
+  details.all summary::before { content: "\25B8  "; }
+  details.all[open] summary::before { content: "\25BE  "; }
+  .table-wrap { overflow-x: auto; margin-top: 12px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--faint); }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; font-size: 12px; }
   th[data-sort] { cursor: pointer; } th[data-sort]:hover { color: var(--text); }
   td.mv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 220px; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--accent-soft); }
+  tbody tr { cursor: pointer; transition: background .15s; } tbody tr:hover { background: var(--faint); }
   tbody tr.selected { background: var(--accent-soft); }
-  td .wdl { width: 90px; margin: 0; }
-  .muted { color: var(--muted); }
+  td .wdl { width: 80px; }
   footer { color: var(--muted); font-size: 12px; padding-bottom: 32px; }
 </style>
 </head>
@@ -129,9 +173,9 @@
 </header>
 
 <main class="wrap layout">
-  <aside class="panel controls">
+  <aside class="controls">
     <section>
-      <h2>1. Load your games</h2>
+      <span class="label">Games</span>
       <div class="tabs" id="srcTabs">
         <button data-src="chesscom" class="active">Chess.com</button>
         <button data-src="lichess">Lichess</button>
@@ -154,80 +198,86 @@
       </label>
       <button id="load" class="primary">Fetch games</button>
       <p id="status" class="status" aria-live="polite"></p>
-      <button id="downloadAll" class="ghost" disabled>Download all games (.pgn)</button>
+      <button id="downloadAll" class="link" hidden>Download all games (.pgn)</button>
     </section>
 
     <section>
-      <h2>2. Analyze</h2>
-      <div class="seg" id="colorSeg">
+      <span class="label">Analysis</span>
+      <div class="tabs" id="colorSeg">
         <button data-color="white" class="active">As White</button>
         <button data-color="black">As Black</button>
       </div>
-      <label class="field">Opening depth: <b id="depthVal">3</b> <span id="depthUnit">moves</span>
+      <label class="field">Depth: <b id="depthVal">3</b> <span id="depthUnit">moves</span>
         <input type="range" id="depth" min="1" max="10" value="3">
       </label>
-      <fieldset class="field">
-        <legend>Time controls</legend>
-        <div class="chips" id="tc">
-          <label><input type="checkbox" value="bullet" checked> Bullet</label>
-          <label><input type="checkbox" value="blitz" checked> Blitz</label>
-          <label><input type="checkbox" value="rapid" checked> Rapid</label>
-          <label><input type="checkbox" value="daily" checked> Daily</label>
+      <details class="more">
+        <summary>More filters</summary>
+        <div class="field">Time controls
+          <div class="chips" id="tc">
+            <label><input type="checkbox" value="bullet" checked> Bullet</label>
+            <label><input type="checkbox" value="blitz" checked> Blitz</label>
+            <label><input type="checkbox" value="rapid" checked> Rapid</label>
+            <label><input type="checkbox" value="daily" checked> Daily</label>
+          </div>
         </div>
-      </fieldset>
-      <label class="field">Minimum games per line
-        <input type="number" id="minGames" min="1" value="3">
-      </label>
+        <label class="field">Minimum games per line
+          <input type="number" id="minGames" min="1" value="3">
+        </label>
+      </details>
     </section>
   </aside>
 
   <section class="results">
-    <div id="empty" class="panel empty">
+    <div id="empty" class="card empty">
       <h2>How it works</h2>
       <ol>
-        <li>Enter your Chess.com or Lichess username and press <b>Fetch games</b>. You can also upload a PGN file.</li>
-        <li>Pick a color and how many moves deep to compare openings.</li>
-        <li>Your openings are ranked by <b>net wins</b>, which is wins minus losses. Lines you play often and lose show up at the top of the "weakest" list.</li>
-        <li>Click any line to replay it on the board, open your recent games with it, or download those games.</li>
+        <li>Enter your Chess.com or Lichess username and press <b>Fetch games</b>, or upload a PGN file.</li>
+        <li>Choose a color and how many moves deep to compare.</li>
+        <li>Openings are ranked by <b>net wins</b>, which is wins minus losses.</li>
+        <li>Click a line to replay it, open your games with it, or download them.</li>
       </ol>
       <p>Everything runs in your browser. Your games are never uploaded anywhere.</p>
     </div>
 
     <div id="output" class="results" hidden>
       <div class="summary" id="summary"></div>
+      <div class="note" id="note" hidden></div>
 
-      <div class="panel viewer" id="viewer">
+      <div class="card" id="viewer">
         <div class="viewer-grid">
           <div>
-            <div id="board" class="board" aria-label="Chess board"></div>
+            <div id="board" class="board cg-wrap" aria-label="Chess board"><div class="squares" id="squares"></div></div>
             <div class="nav">
-              <button id="first" title="Start (Home)">&#9198;</button>
-              <button id="prev" title="Back (←)">&#9664;</button>
+              <button id="first" title="Start (Home)" aria-label="Start">&#9198;&#xFE0E;</button>
+              <button id="prev" title="Back (←)" aria-label="Back">&#9664;&#xFE0E;</button>
               <button id="play" title="Play">Play</button>
-              <button id="next" title="Forward (→)">&#9654;</button>
-              <button id="last" title="End (End)">&#9197;</button>
+              <button id="next" title="Forward (→)" aria-label="Forward">&#9654;&#xFE0E;</button>
+              <button id="last" title="End (End)" aria-label="End">&#9197;&#xFE0E;</button>
             </div>
           </div>
           <div class="info">
             <h2 id="vTitle"></h2>
-            <div class="muted" id="vEco"></div>
+            <div class="eco" id="vEco"></div>
             <p class="moves" id="vMoves"></p>
-            <div class="stats" id="vStats"></div>
-            <div class="wdl" id="vBar" style="height:8px;margin-top:12px"></div>
-            <h3>Your recent games with this line</h3>
+            <div class="record">
+              <div class="row"><span><span class="big" id="vScore"></span> <span class="eco">score</span></span><span class="eco" id="vCount"></span></div>
+              <div class="wdl" id="vBar"></div>
+              <div class="legend" id="vLegend"></div>
+            </div>
+            <div class="sub">Recent games</div>
             <ul class="gamelist" id="vGames"></ul>
-            <button id="downloadLine" class="ghost">Download these games (.pgn)</button>
+            <button id="downloadLine" class="link">Download these games</button>
           </div>
         </div>
       </div>
 
       <div class="grid2">
-        <div class="panel"><h2>Weakest openings</h2><ol class="lines" id="weak"></ol></div>
-        <div class="panel"><h2>Strongest openings</h2><ol class="lines" id="strong"></ol></div>
+        <div><h2 class="section">Weakest openings</h2><ol class="lines" id="weak"></ol></div>
+        <div><h2 class="section">Strongest openings</h2><ol class="lines" id="strong"></ol></div>
       </div>
 
-      <div class="panel">
-        <h2>All lines <span class="muted" id="allCount"></span></h2>
+      <details class="all">
+        <summary id="allCount">All lines</summary>
         <div class="table-wrap">
           <table>
             <thead><tr>
@@ -240,11 +290,11 @@
             <tbody id="tbody"></tbody>
           </table>
         </div>
-      </div>
+      </details>
     </div>
   </section>
 </main>
-<footer class="wrap">Games come from the public Chess.com and Lichess APIs.</footer>
+<footer class="wrap">Games come from the public Chess.com and Lichess APIs. Pieces by Colin M.L. Burnett (CC BY-SA 3.0).</footer>
 
 <script type="module">
 import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
@@ -253,6 +303,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   source: 'chesscom', games: [], label: 'games', color: 'white',
   lines: [], selectedKey: null, ply: 0, timer: null, sort: { key: 'net', dir: 1 },
+  pieces: [], // on-board piece elements: { el, type, color, sq }
 };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -351,7 +402,7 @@ async function fetchChessCom(user, months) {
   }
   const games = [];
   for (let i = 0; i < archives.length; i++) {
-    setStatus(`Downloading month ${i + 1} of ${archives.length}… (${games.length} games so far)`);
+    setStatus(`Downloading month ${i + 1} of ${archives.length}… (${games.length} games)`);
     const res = await getJson(archives[i]);
     if (!res.ok) continue;
     const data = await res.json();
@@ -386,7 +437,7 @@ async function fetchLichess(user, months) {
     const chunk = dec.decode(value, { stream: true });
     text += chunk;
     count += (chunk.match(/\[Event /g) || []).length;
-    setStatus(`Downloading from Lichess… ${count} games (Lichess sends about 20 per second)`);
+    setStatus(`Downloading from Lichess… ${count} games (about 20 per second)`);
   }
   text += dec.decode();
   return parsePgn(text).map((p) => makeGame(p)).filter(Boolean);
@@ -423,7 +474,7 @@ async function load() {
     state.games = games;
     state.selectedKey = null;
     setStatus(`Loaded ${games.length.toLocaleString()} games.`);
-    $('downloadAll').disabled = false;
+    $('downloadAll').hidden = false;
     analyze();
   } catch (e) {
     setStatus(e.message || String(e), true);
@@ -463,15 +514,19 @@ function analyze() {
     return { ...x, n, score: (x.w + x.d / 2) / n, net: x.w - x.l };
   });
   state.lines = all.filter((x) => x.n >= min);
-  const weak = state.lines.filter((x) => x.net < 0).sort((a, b) => a.net - b.net || b.n - a.n).slice(0, 8);
-  const strong = state.lines.filter((x) => x.net > 0).sort((a, b) => b.net - a.net || b.n - a.n).slice(0, 8);
+  const weak = state.lines.filter((x) => x.net < 0).sort((a, b) => a.net - b.net || b.n - a.n).slice(0, 6);
+  const strong = state.lines.filter((x) => x.net > 0).sort((a, b) => b.net - a.net || b.n - a.n).slice(0, 6);
 
   const totalN = tot.w + tot.d + tot.l;
-  const who = matchUser ? `<strong>${esc($('username').value.trim())}</strong>` : 'you';
-  $('summary').innerHTML = totalN
-    ? `${totalN.toLocaleString()} games as ${color} by ${who} · overall <strong>${tot.w}W / ${tot.d}D / ${tot.l}L</strong> (${pct((tot.w + tot.d / 2) / totalN)} score) · ${state.lines.length} lines with ${min}+ games` +
-      (!matchUser ? `<br><span class="neg">Tip:</span> enter your username so only games where you played ${color} are counted. Right now every game in the file is treated as yours.` : '')
-    : `No games match these filters.`;
+  $('summary').innerHTML = totalN ? [
+    [totalN.toLocaleString(), `games as ${color}`],
+    [pct((tot.w + tot.d / 2) / totalN), 'overall score'],
+    [`${tot.w} / ${tot.d} / ${tot.l}`, 'wins / draws / losses'],
+    [state.lines.length, `lines with ${min}+ games`],
+  ].map(([v, k]) => `<div><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')
+    : '<div class="k">No games match these filters.</div>';
+  $('note').hidden = matchUser;
+  $('note').textContent = `Enter your username so only games where you played ${color} are counted. Right now every game is treated as yours.`;
 
   $('empty').hidden = true;
   $('output').hidden = false;
@@ -497,8 +552,8 @@ function wdlBar(x) {
 function renderList(el, items, emptyMsg) {
   el.innerHTML = items.length ? items.map((x) => `
     <li><button class="line${x.key === state.selectedKey ? ' selected' : ''}" data-key="${esc(x.key)}">
-      <span class="mv">${esc(formatLine(x.sans))}</span>
-      <span class="meta"><span>${x.n} games · ${pct(x.score)}</span><span class="${x.net < 0 ? 'neg' : 'pos'}">${signed(x.net)} net</span></span>
+      <span class="top"><span class="mv">${esc(formatLine(x.sans))}</span><span class="net ${x.net < 0 ? 'neg' : 'pos'}">${signed(x.net)}</span></span>
+      <span class="meta" style="display:block">${x.n} games · ${pct(x.score)} score</span>
       <span class="wdl">${wdlBar(x)}</span>
     </button></li>`).join('') : `<li class="none">${emptyMsg}</li>`;
 }
@@ -506,12 +561,12 @@ function renderList(el, items, emptyMsg) {
 function renderTable() {
   const { key, dir } = state.sort;
   const rows = [...state.lines].sort((a, b) => dir * (a[key] - b[key]) || b.n - a.n).slice(0, 300);
-  $('allCount').textContent = state.lines.length > 300 ? `(top 300 of ${state.lines.length})` : `(${state.lines.length})`;
+  $('allCount').textContent = state.lines.length > 300 ? `All lines (top 300 of ${state.lines.length})` : `All ${state.lines.length} lines`;
   $('tbody').innerHTML = rows.map((x) => `
     <tr data-key="${esc(x.key)}"${x.key === state.selectedKey ? ' class="selected"' : ''}>
       <td class="mv">${esc(formatLine(x.sans))}</td>
       <td class="num">${x.n}</td>
-      <td><div class="wdl">${wdlBar(x)}</div><span class="muted">${x.w} / ${x.d} / ${x.l}</span></td>
+      <td><div class="wdl">${wdlBar(x)}</div><span class="eco">${x.w} / ${x.d} / ${x.l}</span></td>
       <td class="num">${pct(x.score)}</td>
       <td class="num ${x.net < 0 ? 'neg' : x.net > 0 ? 'pos' : ''}">${signed(x.net)}</td>
     </tr>`).join('');
@@ -532,29 +587,76 @@ function select(key, ply) {
   if (!line) return;
   state.ply = ply ?? line.sans.length;
 
-  const eco = line.games.find((g) => g.opening || g.eco);
-  $('vTitle').textContent = `${line.n} games · ${pct(line.score)} score`;
-  $('vEco').textContent = eco ? [eco.eco, eco.opening].filter(Boolean).join(' · ') : '';
-  $('vStats').innerHTML = [
-    ['Wins', line.w, 'pos'], ['Draws', line.d, ''], ['Losses', line.l, 'neg'], ['Net', signed(line.net), line.net < 0 ? 'neg' : line.net > 0 ? 'pos' : ''],
-  ].map(([k, v, c]) => `<div class="stat"><div class="v ${c}">${v}</div><div class="k">${k}</div></div>`).join('');
+  const named = line.games.find((g) => g.opening) || line.games.find((g) => g.eco);
+  $('vTitle').textContent = named?.opening || 'Opening line';
+  $('vEco').textContent = named?.eco || '';
+  $('vScore').textContent = pct(line.score);
+  $('vCount').textContent = `${line.n} games · ${signed(line.net)} net`;
   $('vBar').innerHTML = wdlBar(line);
+  $('vLegend').innerHTML = `<span><i style="background:var(--win)"></i>${line.w} won</span><span><i style="background:var(--draw)"></i>${line.d} drawn</span><span><i style="background:var(--loss)"></i>${line.l} lost</span>`;
 
   const user = $('username').value.trim().toLowerCase();
-  const recent = [...line.games].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  const recent = [...line.games].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
   $('vGames').innerHTML = recent.map((g) => {
     const asWhite = user ? g.white === user : state.color === 'white';
     const opp = asWhite ? g.blackName : g.whiteName;
     const won = (g.result === '1-0') === asWhite && g.result !== '1/2-1/2';
-    const r = g.result === '1/2-1/2' ? ['Draw', 'muted'] : won ? ['Win', 'pos'] : ['Loss', 'neg'];
-    const label = `vs ${esc(opp)} · ${esc(g.date)} · ${g.tc}`;
+    const r = g.result === '1/2-1/2' ? ['Draw', 'eco'] : won ? ['Win', 'pos'] : ['Loss', 'neg'];
+    const label = `${esc(opp)} <span class="d">· ${esc(g.date)} · ${g.tc}</span>`;
     return `<li>${g.link ? `<a href="${esc(g.link)}" target="_blank" rel="noopener">${label}</a>` : `<span>${label}</span>`}<span class="r ${r[1]}">${r[0]}</span></li>`;
   }).join('');
   $('downloadLine').textContent = `Download these ${line.n} games (.pgn)`;
   renderBoard();
 }
 
-const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+const flipped = () => state.color === 'black';
+function xy(sq) {
+  const f = sq.charCodeAt(0) - 97, r = Number(sq[1]) - 1;
+  return flipped() ? [7 - f, r] : [f, 7 - r];
+}
+function moveTo(p, sq) {
+  p.sq = sq;
+  const [x, y] = xy(sq);
+  p.el.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
+}
+const dist = (a, b) => { const [ax, ay] = xy(a), [bx, by] = xy(b); return Math.hypot(ax - bx, ay - by); };
+
+// Animate from the pieces currently on the board to `target` ([{square,type,color}])
+function syncPieces(target) {
+  const boardEl = $('board');
+  const old = [...state.pieces];
+  const next = [];
+  const todo = [];
+  for (const t of target) {          // 1. pieces that stay put
+    const i = old.findIndex((o) => o && o.sq === t.square && o.type === t.type && o.color === t.color);
+    if (i >= 0) { moveTo(old[i], t.square); next.push(old[i]); old[i] = null; } else todo.push(t);
+  }
+  for (const t of todo) {            // 2. move the nearest matching piece, or create a new one
+    let best = -1, bestD = Infinity;
+    old.forEach((o, i) => { if (o && o.type === t.type && o.color === t.color && dist(o.sq, t.square) < bestD) { best = i; bestD = dist(o.sq, t.square); } });
+    if (best >= 0) {
+      const p = old[best]; old[best] = null;
+      p.el.classList.add('moving');
+      setTimeout(() => p.el.classList.remove('moving'), 320);
+      moveTo(p, t.square); next.push(p);
+    } else {
+      const el = document.createElement('piece');
+      el.className = `${PIECE[t.type]} ${t.color === 'w' ? 'white' : 'black'} enter`;
+      const p = { el, type: t.type, color: t.color, sq: t.square };
+      moveTo(p, t.square);
+      boardEl.append(el);
+      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('enter')));
+      next.push(p);
+    }
+  }
+  for (const o of old) {             // 3. captured / no longer present: fade out
+    if (!o) continue;
+    o.el.classList.add('gone');
+    setTimeout(() => o.el.remove(), 260);
+  }
+  state.pieces = next;
+}
 
 function renderBoard() {
   const line = currentLine();
@@ -564,33 +666,37 @@ function renderBoard() {
   for (let i = 0; i < state.ply; i++) {
     try { last = chess.move(line.sans[i]); } catch { state.ply = i; break; }
   }
-  const b = chess.board();
-  const flip = state.color === 'black';
   let html = '';
   for (let r = 0; r < 8; r++) {
     for (let f = 0; f < 8; f++) {
-      const rr = flip ? 7 - r : r, ff = flip ? 7 - f : f;
-      const name = 'abcdefgh'[ff] + (8 - rr);
-      const p = b[rr][ff];
-      let cls = `sq ${(rr + ff) % 2 ? 'd' : 'l'}`;
-      if (last && (last.from === name || last.to === name)) cls += ' hl';
-      html += `<div class="${cls}">` +
-        (f === 0 ? `<span class="co r">${8 - rr}</span>` : '') +
-        (r === 7 ? `<span class="co f">${'abcdefgh'[ff]}</span>` : '') +
-        (p ? `<span class="pc ${p.color}">${GLYPH[p.type]}︎</span>` : '') + '</div>';
+      const ff = flipped() ? 7 - f : f, rr = flipped() ? r : 7 - r; // file index, rank index (0 = rank 1)
+      const name = 'abcdefgh'[ff] + (rr + 1);
+      const hl = last && (last.from === name || last.to === name);
+      html += `<div class="sq ${(ff + rr) % 2 ? 'l' : 'd'}${hl ? ' hl' : ''}">` +
+        (f === 0 ? `<span class="co r">${rr + 1}</span>` : '') +
+        (r === 7 ? `<span class="co f">${'abcdefgh'[ff]}</span>` : '') + '</div>';
     }
   }
-  $('board').innerHTML = html;
-  $('vMoves').innerHTML = line.sans.map((s, i) =>
-    (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') +
-    `<span class="m${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}</span>`).join(' ');
+  $('squares').innerHTML = html;
+  syncPieces(chess.board().flat().filter(Boolean));
+
+  let mv = '';
+  line.sans.forEach((s, i) => {
+    const m = `<span class="m${i + 1 === state.ply ? ' cur' : ''}" data-ply="${i + 1}">${esc(s)}</span>`;
+    if (i % 2 === 0) mv += `<span class="pair"><span class="n">${i / 2 + 1}.</span>${m}`;
+    else mv += ` ${m}`;
+    if (i % 2 === 1 || i === line.sans.length - 1) mv += '</span> ';
+  });
+  $('vMoves').innerHTML = mv;
   $('play').textContent = state.timer ? 'Pause' : 'Play';
 }
 
 function step(to) {
   const line = currentLine();
   if (!line) return;
-  state.ply = Math.max(0, Math.min(line.sans.length, to));
+  const ply = Math.max(0, Math.min(line.sans.length, to));
+  if (ply === state.ply && $('squares').childElementCount) return;
+  state.ply = ply;
   renderBoard();
 }
 function stopPlay() { clearInterval(state.timer); state.timer = null; }
@@ -598,11 +704,11 @@ function togglePlay() {
   const line = currentLine();
   if (!line) return;
   if (state.timer) { stopPlay(); renderBoard(); return; }
-  if (state.ply >= line.sans.length) state.ply = 0;
+  if (state.ply >= line.sans.length) { state.ply = 0; renderBoard(); }
   state.timer = setInterval(() => {
     if (state.ply >= line.sans.length) { stopPlay(); renderBoard(); return; }
     step(state.ply + 1);
-  }, 650);
+  }, 700);
   renderBoard();
 }
 
@@ -623,7 +729,7 @@ function setSource(src) {
   const file = src === 'file';
   $('periodField').hidden = file;
   $('drop').hidden = !file;
-  $('userLabel').textContent = file ? 'Your username (optional, auto-detected)' : src === 'chesscom' ? 'Chess.com username' : 'Lichess username';
+  $('userLabel').textContent = file ? 'Your username (optional)' : src === 'chesscom' ? 'Chess.com username' : 'Lichess username';
   $('load').textContent = file ? 'Analyze file' : 'Fetch games';
 }
 
