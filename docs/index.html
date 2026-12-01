@@ -1296,6 +1296,8 @@ $('depth').addEventListener('input', () => {
   $('depthUnit').textContent = $('depth').value === '1' ? 'move' : 'moves';
   analyze();
 });
+// After dragging the slider with the mouse or a finger, release focus so the arrow keys step through moves again
+$('depth').addEventListener('pointerup', () => $('depth').blur());
 $('tc').addEventListener('change', analyze);
 $('minGames').addEventListener('input', analyze);
 let userTimer;
@@ -1349,7 +1351,8 @@ $('resetLine').addEventListener('click', () => { const line = currentLine(); if 
 $('engineOn').checked = store.get('engine') !== 'off';
 $('engineOn').addEventListener('change', () => { store.set('engine', engineOn() ? 'on' : 'off'); track('engine_toggle', { on: engineOn() }); analyze(); });
 document.addEventListener('keydown', (e) => {
-  if (e.target.matches('input, select, textarea') || !currentLine()) return;
+  // Let typing fields and keyboard-focused controls keep their keys; everything else steps through moves
+  if (e.target.matches('input[type=text], input[type=number], select, textarea, input[type=range]:focus-visible') || !currentLine()) return;
   const map = { ArrowLeft: state.ply - 1, ArrowRight: state.ply + 1, Home: 0, End: Infinity };
   if (e.key in map) { e.preventDefault(); stopPlay(); step(map[e.key]); }
   if (e.key === 'Escape' && state.sel) { state.sel = null; renderSquares(); }
