@@ -5,6 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chess Opening Analyzer</title>
 <meta name="description" content="Find the chess openings that win you games, and the ones that lose them. Pulls your games from Chess.com or Lichess, or reads a PGN file.">
+<!-- Google Analytics (GA4). Runs only on the live HTTPS site, never on localhost or a local file.
+     Usernames are never sent: page URLs are reported without the ?user=... query. -->
+<script>
+  const GA_ID = 'G-J0Q05E7Y4E';
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+  if (GA_ID && location.protocol === 'https:') {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
+    document.head.append(s);
+    gtag('js', new Date());
+    gtag('config', GA_ID, { page_location: location.origin + location.pathname, page_referrer: document.referrer.split('?')[0] });
+  }
+</script>
 <!-- Piece images: cburnett set by Colin M.L. Burnett (GPLv2+ / CC BY-SA 3.0), via the chessground package -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.1.1/assets/chessground.cburnett.css">
 <style>
@@ -337,7 +352,7 @@
     </div>
   </section>
 </main>
-<footer class="wrap">Games come from the public Chess.com and Lichess APIs. Pieces by Colin M.L. Burnett (CC BY-SA 3.0).</footer>
+<footer class="wrap">Games come from the public Chess.com and Lichess APIs. Pieces by Colin M.L. Burnett (CC BY-SA 3.0). This site uses Google Analytics to count visits and feature use; usernames and games are never sent.</footer>
 
 <script type="module">
 import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
@@ -355,6 +370,7 @@ const store = {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (x) => `${Math.round(x * 100)}%`;
 const games = (n) => `${n.toLocaleString()} game${n === 1 ? '' : 's'}`;
+const track = (name, params = {}) => { try { gtag('event', name, params); } catch { /* analytics unavailable */ } };
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 // ---------- PGN parsing ----------
@@ -518,10 +534,12 @@ async function load() {
     state.games = games;
     state.selectedKey = null;
     setStatus(`Loaded ${games.length.toLocaleString()} games.`);
+    track('load_games', { source: state.source, period_months: state.source === 'file' ? undefined : months, game_count: games.length });
     $('downloadAll').hidden = false;
     analyze();
   } catch (e) {
     setStatus(e.message || String(e), true);
+    track('load_error', { source: state.source, not_found: /No .* player named/.test(e.message || '') });
   } finally {
     $('load').disabled = false;
   }
@@ -1044,15 +1062,19 @@ drop.addEventListener('drop', (e) => {
   if (e.dataTransfer.files.length) { $('file').files = e.dataTransfer.files; $('file').dispatchEvent(new Event('change')); }
 });
 
-$('downloadAll').addEventListener('click', () => download(`${state.label}.pgn`, state.games.map((g) => g.raw).join('\n\n') + '\n'));
+$('downloadAll').addEventListener('click', () => {
+  track('download_pgn', { kind: 'all', game_count: state.games.length });
+  download(`${state.label}.pgn`, state.games.map((g) => g.raw).join('\n\n') + '\n');
+});
 $('downloadLine').addEventListener('click', () => {
   const line = currentLine();
+  if (line) track('download_pgn', { kind: 'line', game_count: line.n });
   if (line) download(`${state.label}-${state.color}-${line.sans.join('_')}.pgn`, line.games.map((g) => g.raw).join('\n\n') + '\n');
 });
 
 document.addEventListener('click', (e) => {
   const k = e.target.closest('[data-key]');
-  if (k) { select(k.dataset.key); $('viewer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+  if (k) { track('select_line', { color: state.color, depth: Number($('depth').value) }); select(k.dataset.key); $('viewer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
   const m = e.target.closest('[data-ply]');
   if (m) { stopPlay(); step(Number(m.dataset.ply)); return; }
   const th = e.target.closest('th[data-sort]');
@@ -1067,7 +1089,7 @@ $('next').addEventListener('click', () => { stopPlay(); step(state.ply + 1); });
 $('last').addEventListener('click', () => { stopPlay(); step(Infinity); });
 $('play').addEventListener('click', togglePlay);
 $('engineOn').checked = store.get('engine') !== 'off';
-$('engineOn').addEventListener('change', () => { store.set('engine', engineOn() ? 'on' : 'off'); analyze(); });
+$('engineOn').addEventListener('change', () => { store.set('engine', engineOn() ? 'on' : 'off'); track('engine_toggle', { on: engineOn() }); analyze(); });
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea') || !currentLine()) return;
   const map = { ArrowLeft: state.ply - 1, ArrowRight: state.ply + 1, Home: 0, End: Infinity };
