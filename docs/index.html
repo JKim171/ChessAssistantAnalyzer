@@ -151,7 +151,9 @@
   .toggle input { accent-color: var(--accent); margin: 0; }
   .pvs { list-style: none; margin: 6px 0 0; padding: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
   .pvs li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; }
-  .pvs b { color: var(--text); display: inline-block; min-width: 46px; }
+  .pvs li { display: flex; align-items: center; gap: 8px; }
+  .pvs li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .pvs .ev { flex: none; min-width: 46px; text-align: center; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; border: 1px solid transparent; }
   .ann { margin-left: 1px; font-weight: 700; }
   .inacc { color: #d9a400; } .mistake { color: #e07b28; } .blunder { color: var(--loss); }
   .moves .m.cur .ann { color: inherit; }
@@ -878,6 +880,12 @@ const fmtEval = (e) => {
   return v === '0.0' ? '0.0' : `${e.cp > 0 ? '+' : '−'}${v}`;
 };
 
+// Badge color: 'w' when White is better, 'b' when Black is, 'eq' when level
+const evSide = (e) => {
+  const s = e.mate != null ? Math.sign(e.mate) : fmtEval(e) === '0.0' ? 0 : Math.sign(e.cp);
+  return s > 0 ? 'w' : s < 0 ? 'b' : 'eq';
+};
+
 // Lichess writes castling as king-takes-rook (e1h1); convert to the king's real destination.
 function normUci(chess, uci) {
   const from = uci.slice(0, 2), promotion = uci[4];
@@ -987,10 +995,9 @@ async function updateEngine(fen) {
   const top = res.pvs[0];
   $('evalfill').style.height = `${winPct(top)}%`;
   $('eEval').textContent = fmtEval(top);
-  const side = top.mate != null ? Math.sign(top.mate) : fmtEval(top) === '0.0' ? 0 : Math.sign(top.cp);
-  $('eEval').className = `ev ${side > 0 ? 'w' : side < 0 ? 'b' : 'eq'}`;
+  $('eEval').className = `ev ${evSide(top)}`;
   $('eSrc').textContent = `· depth ${res.depth} · ${res.source}`;
-  $('ePvs').innerHTML = res.pvs.map((p) => `<li><b>${fmtEval(p)}</b> ${esc(numbered(fen, pvToSan(fen, p.moves)))}</li>`).join('');
+  $('ePvs').innerHTML = res.pvs.map((p) => `<li><span class="ev ${evSide(p)}">${fmtEval(p)}</span><span>${esc(numbered(fen, pvToSan(fen, p.moves)))}</span></li>`).join('');
   const { from, to } = normUci(new Chess(fen), top.moves[0]);
   const [fx, fy] = xy(from), [tx, ty] = xy(to);
   const len = Math.hypot(tx - fx, ty - fy), k = (len - 0.32) / len;
